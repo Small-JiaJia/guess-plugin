@@ -226,7 +226,18 @@ test('#查看素材状态 对所有人开放且不触发下载', async () => {
     const msg = replies[0]
     assert.ok(msg.includes('素材状态'), '应有标题')
     assert.ok(/生日贺图|料理/.test(msg), '应报告素材项')
-    assert.ok(msg.includes('#安装猜角色资源'), '应指引安装指令')
+
+    // 只有在确实缺素材时才需要指引安装；
+    // 素材齐全时状态页会直接说「可以开始游戏」，不该再劝人重装。
+    const { birthdayRoles, foodRoles } = install.checkAssetsInstalled()
+    const { birthdayMessages } = install.checkTextData()
+    const needDownload = birthdayRoles === 0 || foodRoles === 0 || birthdayMessages === 0
+    if (needDownload) {
+        assert.ok(msg.includes('#安装猜角色资源'), '缺素材时应指引安装指令')
+    } else {
+        assert.ok(msg.includes('可以开始游戏'), '素材齐全时应报告就绪')
+        assert.ok(!msg.includes('#安装猜角色资源'), '素材齐全时不应再指引安装')
+    }
 
     // 查询不应占用安装锁
     assert.equal(install.isInstalling(), false, '查询状态不应占用安装锁')

@@ -14,6 +14,22 @@
 # （miyoushe-post-index.json 可用 refreshIndex() 重建，约 8 分钟）。
 cache/
 
+# ---------- 按需下载的素材 ----------
+# 这两类**只**由 #确认安装猜角色资源 联网下载，不从版本库分发：
+#   Birthday-<年>.webp  —— 生日贺图，约 460 张 / 200 MB（Bwiki + 米游社）
+#   food.webp           —— 特色料理图标，约 120 张 / 2 MB（yatta / enka）
+#
+# 与上面「要提交的图源」的区别：
+#   portrait / Introduction / Activityillustration 是剪影玩法必需的图源，
+#   没有下载渠道、丢了不可恢复，所以必须提交；
+#   而生日贺图与料理图标都能用安装指令完整重建，体积又大，不该进版本库。
+#
+# 注意：gitignore 只对「未被跟踪」的文件生效。当前这两类在库内
+#       已跟踪数量为 0，因此本规则直接生效；若将来有文件被误提交，
+#       需要先 git rm --cached 才会被忽略。
+resources/genshin/character/*/imgs/Birthday-*.webp
+resources/genshin/character/*/imgs/food.webp
+
 # ---------- 依赖 ----------
 node_modules/
 
