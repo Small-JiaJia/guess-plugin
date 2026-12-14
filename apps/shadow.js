@@ -12,6 +12,7 @@ import {
     replyOrThrow, COOLDOWN_MS,
     getExtraData
 } from './core.js'
+import { diagnoseMissingAssets } from './install.js'
 import {
     GRID_SIZE,
     checkShadowImageExists,
@@ -20,14 +21,14 @@ import {
     renderShadowImage,
     computeInnerCells,
     countAllInnerCells
-} from './internal/shadow-engine.js'
+} from './engine/shadow-engine.js'
 
 export {
     prepareShadowData,
     computeInnerCells,
     countAllInnerCells,
     renderShadowImage
-} from './internal/shadow-engine.js'
+} from './engine/shadow-engine.js'
 
 export async function startShadowGame(e) {
     if (!e || !e.group_id) return false
@@ -41,13 +42,13 @@ export async function startShadowGame(e) {
 async function startShadowGameReserved(e, groupId) {
     const { roleNames: loadedNames } = await loadRoleData()
     if (!loadedNames || loadedNames.length === 0) {
-        await e.reply('角色数据加载失败，请检查')
+        await e.reply('角色数据还没准备好，请稍等片刻再试。若持续出现，可发送 #安装猜角色资源 检查素材状态。')
         return false
     }
 
     const sourceNames = loadedNames.filter(name => checkShadowImageExists(name))
     if (sourceNames.length === 0) {
-        await e.reply('未找到可用的剪影图源，请检查角色资源目录')
+        await e.reply(await diagnoseMissingAssets('剪影玩法'))
         return false
     }
     const allAvailable = sourceNames.filter(name => !isRoleReserved(name))
@@ -79,7 +80,7 @@ async function startShadowGameForRole(e, groupId, name, commitRole) {
 
     const imgPath = getRandomShadowImagePath(name)
     if (!imgPath) {
-        await e.reply(`未找到 ${name} 的可用剪影图源`)
+        await e.reply(await diagnoseMissingAssets('剪影玩法'))
         return false
     }
 

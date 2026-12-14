@@ -1,0 +1,78 @@
+# ============================================================
+# guess-plugin / .gitignore
+#
+# 原则：只忽略「本机可再生的运行时产物」与「编辑器 / 系统垃圾」。
+#       任何承载人工知识或无法重建的文件都必须提交，例如：
+#         data/roleId.js          —— 社区俗称，genshin-db 给不出，丢了不可恢复
+#         resources/ 下的图源     —— 剪影玩法专用的 portrait / Introduction / Activityillustration
+#       所以不要照搬别的插件那样忽略整个 data/ 或 resources/。
+# ============================================================
+
+# ---------- 运行时生成物 ----------
+# 启动时自动重建 characterData.json、role-data-auto.js 及其 stamp；
+# 其余文件由 #安装猜角色资源 按需生成，各模块都提供完整重建入口
+# （miyoushe-post-index.json 可用 refreshIndex() 重建，约 8 分钟）。
+cache/
+
+# ---------- 依赖 ----------
+node_modules/
+
+# ---------- 包管理器锁文件 ----------
+# 本插件是云崽 pnpm workspace 的成员（根 pnpm-lock.yaml 里含 plugins/guess-plugin），
+# 依赖版本统一由根锁文件管理，插件目录内不应再出现第二份锁文件。
+#
+# 实际情况：package-lock.json 曾被意外生成于本目录——language-data.js 的每周 cron
+# 会执行 npm install genshin-db@latest，而 npm 会在 cwd 写入 package-lock.json。
+# 它记录的是 npm 的解析结果（且残留了 pnpm 的 ../../node_modules/.pnpm 路径），
+# 与 pnpm 的解析不一致，提交会造成依赖漂移，故排除。
+package-lock.json
+yarn.lock
+npm-shrinkwrap.json
+
+# ---------- 日志 ----------
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- 下载中的临时文件 ----------
+# 素材下载被中断时留下，内容不完整或为空。
+#
+# 注意：gitignore 只对「未被跟踪」的文件生效。
+# 若文件在被跟踪之后才写进本规则，必须显式取消跟踪，否则规则形同虚设：
+#   git rm --cached -- "被跟踪的文件路径"
+*.tmp
+*.temp
+*.crdownload
+*.part
+*.partial
+*.download
+
+# ---------- 备份 / 合并残留 ----------
+*.bak
+*.orig
+*.rej
+*~
+
+# ---------- 编辑器 / IDE ----------
+.idea/
+.vscode/
+*.swp
+*.swo
+.project
+.settings/
+
+# ---------- 操作系统 ----------
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ---------- 本地文档 ----------
+# 目录结构说明，按需求不纳入版本库。
+STRUCTURE.md

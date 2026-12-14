@@ -1,26 +1,43 @@
 // ============================================================
 // 模块：图像处理 (image)
 // 职责：图片素材路径、裁剪、提示和揭晓图
-// 碎碎冰片段算法位于 ./internal/image-puzzle.js
+// 碎碎冰片段算法位于 ./engine/image-puzzle.js
 // ============================================================
 
 import sharp from 'sharp'
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
 import { puzzleGames, randomItem, shuffleArray } from './core.js'
-import { renderPuzzleState } from './internal/image-puzzle.js'
-export { generateVoronoiFragments, renderPuzzleState, renderPuzzleReveal } from './internal/image-puzzle.js'
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const GENSHIN_CHARACTER_DIR = path.join(__dirname, '../resources/genshin/character')
+// 生日贺图、特色料理等本地独有素材需直接定位本地目录
+import { CHARACTER_DIR as GENSHIN_CHARACTER_DIR } from './shared/paths.js'
+import {
+    resolveCharacterFile,
+    resolveCharacterDir,
+    listCharacterFiles,
+} from './shared/resource-resolver.js'
+import { renderPuzzleState } from './engine/image-puzzle.js'
+export { generateVoronoiFragments, renderPuzzleState, renderPuzzleReveal } from './engine/image-puzzle.js'
 
 function getConstellationIconPaths(name) {
-    const dir = path.join(GENSHIN_CHARACTER_DIR, name, 'icons')
-    if (!fs.existsSync(dir)) return []
+    return Array.from({ length: 6 }, (_, index) => index + 1)
+        .map(n => resolveCharacterFile(name, 'icons', `cons-${n}.webp`))
+        .filter(Boolean)
+}
 
-    return Array.from({ length: 6 }, (_, index) => path.join(dir, `cons-${index + 1}.webp`))
-        .filter(filePath => fs.existsSync(filePath))
+/** 从 icons 目录取所有 passive-*.webp（跨源合并，本地优先） */
+function getPassiveIconPaths(name) {
+    return listCharacterFiles(name, 'icons')
+        .filter(({ file }) => /^passive-\d+\.webp$/.test(file))
+        .map(({ path: p }) => p)
+}
+
+/** 取 imgs 下的候选文件（跨源，本地优先），支持 base 与 base2 */
+function getImgsCandidates(name, baseName, withSecond) {
+    const names = [`${baseName}.webp`]
+    if (withSecond) names.push(`${baseName}2.webp`)
+    return names
+        .map(f => resolveCharacterFile(name, 'imgs', f))
+        .filter(Boolean)
 }
 
 // ---------- 图片路径获取（支持默认和特殊立绘随机） ----------
@@ -36,8 +53,7 @@ export function getImagePath(mode, name, fixedPath = null) {
     }
 
     if (mode === 'food' || mode === 'food_simple' || mode === 'food_hard') {
-        const p = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs', 'food.webp')
-        return fs.existsSync(p) ? p : null
+        return resolveCharacterFile(name, 'imgs', 'food.webp')
     }
 
     if (mode === 'constellation' || mode === 'constellation_simple' || mode === 'constellation_hard') {
@@ -45,11 +61,9 @@ export function getImagePath(mode, name, fixedPath = null) {
     }
 
     if (mode === 'talent' || mode === 'talent_simple' || mode === 'talent_hard') {
-        const dir = path.join(GENSHIN_CHARACTER_DIR, name, 'icons')
-        if (!fs.existsSync(dir)) return null
-        const files = fs.readdirSync(dir).filter(f => /^passive-\d+\.webp$/.test(f))
+        const files = getPassiveIconPaths(name)
         if (files.length === 0) return null
-        return path.join(dir, randomItem(files))
+        return randomItem(files)
     }
 
     const fileNameMap = {
@@ -67,20 +81,8 @@ export function getImagePath(mode, name, fixedPath = null) {
     const baseName = fileNameMap[mode]
     if (!baseName) return null
 
-    const imgsDir = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs')
-    if (!fs.existsSync(imgsDir)) return null
-
-    const available = []
     const specialModes = ['avatar', 'avatar_side', 'splash', 'puzzle']
-    const candidates = [`${baseName}.webp`]
-    if (specialModes.includes(mode)) {
-        candidates.push(`${baseName}2.webp`)
-    }
-
-    for (const candidate of candidates) {
-        const p = path.join(imgsDir, candidate)
-        if (fs.existsSync(p)) available.push(p)
-    }
+    const available = getImgsCandidates(name, baseName, specialModes.includes(mode))
 
     if (available.length === 0) return null
     return randomItem(available)
@@ -88,18 +90,17 @@ export function getImagePath(mode, name, fixedPath = null) {
 
 // ---------- 检查图片是否存在 ----------
 export function checkImageExists(mode, name) {
+    if (mode === 'birthday') {
+        return hasBirthdayImages(name)
+    }
     if (mode === 'food' || mode === 'food_simple' || mode === 'food_hard') {
-        const filePath = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs', 'food.webp')
-        return fs.existsSync(filePath)
+        return resolveCharacterFile(name, 'imgs', 'food.webp') !== null
     }
     if (mode === 'constellation' || mode === 'constellation_simple' || mode === 'constellation_hard') {
         return getConstellationIconPaths(name).length > 0
     }
     if (mode === 'talent' || mode === 'talent_simple' || mode === 'talent_hard') {
-        const dir = path.join(GENSHIN_CHARACTER_DIR, name, 'icons')
-        if (!fs.existsSync(dir)) return false
-        const files = fs.readdirSync(dir).filter(f => /^passive-\d+\.webp$/.test(f))
-        return files.length > 0
+        return getPassiveIconPaths(name).length > 0
     }
     const fileNameMap = {
         'avatar': 'face',
@@ -115,18 +116,7 @@ export function checkImageExists(mode, name) {
     const baseName = fileNameMap[mode]
     if (!baseName) return false
 
-    const imgsDir = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs')
-    if (!fs.existsSync(imgsDir)) return false
-
-    const candidates = [`${baseName}.webp`]
-    if (['avatar', 'avatar_side', 'splash', 'puzzle'].includes(mode)) {
-        candidates.push(`${baseName}2.webp`)
-    }
-
-    for (const candidate of candidates) {
-        if (fs.existsSync(path.join(imgsDir, candidate))) return true
-    }
-    return false
+    return getImgsCandidates(name, baseName, ['avatar', 'avatar_side', 'splash', 'puzzle'].includes(mode)).length > 0
 }
 
 // ---------- 获取固定图标路径 ----------
@@ -136,39 +126,50 @@ export function getFixedIconPath(mode, name) {
         return img ? img.filePath : null
     }
     if (mode === 'food' || mode === 'food_simple' || mode === 'food_hard') {
-        const p = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs', 'food.webp')
-        return fs.existsSync(p) ? p : null
+        return resolveCharacterFile(name, 'imgs', 'food.webp')
     }
     if (mode === 'constellation' || mode === 'constellation_simple' || mode === 'constellation_hard') {
         return randomItem(getConstellationIconPaths(name)) || null
     }
     if (mode === 'talent' || mode === 'talent_simple' || mode === 'talent_hard') {
-        const dir = path.join(GENSHIN_CHARACTER_DIR, name, 'icons')
-        if (!fs.existsSync(dir)) return null
-        const files = fs.readdirSync(dir).filter(f => /^passive-\d+\.webp$/.test(f))
+        const files = getPassiveIconPaths(name)
         if (files.length === 0) return null
-        return path.join(dir, randomItem(files))
+        return randomItem(files)
     }
     return getImagePath(mode, name)
 }
 
 // ---------- 生日贺图辅助函数 ----------
-export function hasBirthdayImages(name) {
+/**
+ * 生日贺图是本地独有素材（miao 无此项），必须直接读本地目录。
+ *
+ * 不能用 resolveCharacterDir：本地 imgs 目录存在时它会正常返回本地，
+ * 但若某角色的本地 imgs 不存在而 miao 有，会拿到 miao 目录，
+ * 那里永远没有 Birthday-*，反而掩盖了「本地确实没有」的事实。
+ */
+function listBirthdayFiles(name) {
     const dir = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs')
-    if (!fs.existsSync(dir)) return false
-    const files = fs.readdirSync(dir)
-    return files.some(f => /^Birthday-\d+\.(webp|png|jpg|jpeg)$/i.test(f))
+    if (!fs.existsSync(dir)) return []
+    let files
+    try {
+        files = fs.readdirSync(dir)
+    } catch {
+        return []
+    }
+    return files.filter(f => /^Birthday-\d+\.(webp|png|jpg|jpeg)$/i.test(f))
+}
+
+export function hasBirthdayImages(name) {
+    return listBirthdayFiles(name).length > 0
 }
 
 export function getRandomBirthdayImage(name) {
-    const dir = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs')
-    if (!fs.existsSync(dir)) return null
-    const files = fs.readdirSync(dir).filter(f => /^Birthday-\d+\.(webp|png|jpg|jpeg)$/i.test(f))
+    const files = listBirthdayFiles(name)
     if (files.length === 0) return null
     const selected = randomItem(files)
     const match = selected.match(/Birthday-(\d+)\./i)
     const year = match ? parseInt(match[1]) : null
-    return { filePath: path.join(dir, selected), year }
+    return { filePath: path.join(GENSHIN_CHARACTER_DIR, name, 'imgs', selected), year }
 }
 
 export function getBirthdayImagePath(name, year) {

@@ -13,6 +13,7 @@ import {
     replyOrThrow, cleanPuzzleGame, COOLDOWN_MS,
     getExtraData
 } from './core.js'
+import { diagnoseMissingAssets } from './install.js'
 import {
     checkImageExists,
     getImagePath,
@@ -44,7 +45,7 @@ async function startPuzzleReserved(e, groupId) {
     // 加载角色数据
     const { roleNames: loadedNames } = await loadRoleData()
     if (!loadedNames || loadedNames.length === 0) {
-        await e.reply('角色数据加载失败，请检查')
+        await e.reply('角色数据还没准备好，请稍等片刻再试。若持续出现，可发送 #安装猜角色资源 检查素材状态。')
         return false
     }
 
@@ -75,7 +76,7 @@ async function startPuzzleReserved(e, groupId) {
     const imageNames = loadedNames.filter(name => checkImageExists(imageMode, name))
     const allAvailable = imageNames.filter(name => !isRoleReserved(name))
     if (imageNames.length === 0) {
-        await e.reply(`未找到可用的${modeName}图片`)
+        await e.reply(await diagnoseMissingAssets('碎碎冰玩法'))
         return false
     }
     if (allAvailable.length === 0) {
@@ -92,7 +93,7 @@ async function startPuzzleReserved(e, groupId) {
     }
 
     if (availableNames.length === 0) {
-        await e.reply(`未找到可用的${modeName}图片`)
+        await e.reply(await diagnoseMissingAssets('碎碎冰玩法'))
         return false
     }
 
@@ -113,7 +114,7 @@ async function startPuzzleForRole(e, groupId, name, imageMode, modeName, imageTy
 
     const imgPath = getImagePath(imageMode, name)
     if (!imgPath) {
-        await e.reply(`未找到 ${name} 的${modeName}图片，请检查`)
+        await e.reply(await diagnoseMissingAssets('碎碎冰玩法'))
         return false
     }
 

@@ -19,6 +19,7 @@ import {
     generateCrop,
     renderReveal
 } from './image.js'
+import { notInstalledMessage } from './install.js'
 
 // ★ 特殊角色（不在 roleId.js，但资源目录存在且有生日贺图）
 const SPECIAL_CHARACTERS = ['派蒙']
@@ -35,7 +36,7 @@ export async function startBirthday(e) {
 async function startBirthdayReserved(e, groupId) {
     const { roleNames: loadedNames } = await loadRoleData()
     if (!loadedNames || loadedNames.length === 0) {
-        await e.reply('角色数据加载失败，请检查')
+        await e.reply('角色数据还没准备好，请稍等片刻再试。若持续出现，可发送 #安装猜角色资源 检查素材状态。')
         return false
     }
 
@@ -53,7 +54,7 @@ async function startBirthdayReserved(e, groupId) {
     const allAvailable = Array.from(candidateNames)
 
     if (allAvailable.length === 0) {
-        await e.reply('未找到任何角色的生日贺图，请检查图片目录')
+        await e.reply(notInstalledMessage('生日贺图'))
         return false
     }
 
@@ -99,7 +100,7 @@ async function startBirthdayForRole(e, groupId, name, commitRole) {
 
     const imgInfo = getRandomBirthdayImage(name)
     if (!imgInfo) {
-        await e.reply(`角色 ${name} 的生日贺图不存在，请检查图片`)
+        await e.reply(await diagnoseMissingAssets('生日贺图'))
         return false
     }
 

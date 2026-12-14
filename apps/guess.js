@@ -13,6 +13,7 @@ import * as common from './common.js'
 import * as pixel from './pixel.js'
 import * as language from './language.js'
 import * as shadow from './shadow.js'
+import * as install from './install.js'
 import { loadRoleData, loadBirthdayMessages } from './core.js'
 
 export default class Guess extends plugin {
@@ -24,6 +25,11 @@ export default class Guess extends plugin {
             priority: 1000,
             rule: [
                 { reg: '^(#猜角色帮助|#帮助)$', fnc: 'help' },
+                // 资源安装：启动时不下载任何素材，由用户主动触发
+                // 状态查询不限制权限，安装本身仅限主人（在 install.js 内校验）
+                { reg: '^#查看素材状态$', fnc: 'showAssetStatus' },
+                { reg: '^#安装猜角色资源$', fnc: 'installHint' },
+                { reg: '^#确认安装猜角色资源$', fnc: 'installConfirm' },
                 { reg: '^#命座猜角色(简单|普通|困难)?$', fnc: 'startIconConstellation' },
                 { reg: '^#天赋猜角色(简单|普通|困难)?$', fnc: 'startIconTalent' },
                 { reg: '^#料理猜角色(简单|普通|困难)?$', fnc: 'startIconFood' },
@@ -55,6 +61,9 @@ export default class Guess extends plugin {
         this.startLanguageGame = language.startLanguageGame
 
         // 图标模式需要额外包装，因为它们需要传递 baseMode 和 difficulty
+        this.installHint = install.installHint
+        this.installConfirm = install.installConfirm
+        this.showAssetStatus = install.showAssetStatus
         this.startIconConstellation = (e) => {
             const match = e.msg.match(/^#命座猜角色(简单|普通|困难)?$/)
             const difficulty = match?.[1] || '普通'

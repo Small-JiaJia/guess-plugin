@@ -8,8 +8,8 @@
 import sharp from 'sharp'
 import fs from 'fs'
 import path from 'path'
-import { fileURLToPath } from 'url'
-import { loadAllRoleData } from './internal/language-data.js'
+import { loadAllRoleData } from './data/language-data.js'
+import { resolveCharacterFile } from './shared/resource-resolver.js'
 import {
     games, recentlyUsed,
     randomItem, shuffleArray,
@@ -17,9 +17,7 @@ import {
     replyOrThrow, COOLDOWN_MS,
     getExtraData
 } from './core.js'
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const GENSHIN_CHARACTER_DIR = path.join(__dirname, '../resources/genshin/character')
+import { diagnoseMissingAssets } from './install.js'
 
 // ---------- 常量 ----------
 const OPTION_COUNT = 6
@@ -34,13 +32,11 @@ const SAME_LANG_POOL = ['English', 'Japanese', 'Korean', 'Russian', 'German', 'S
 // ---------- 本地资源辅助 ----------
 
 function hasFaceImage(chineseName) {
-    const p = path.join(GENSHIN_CHARACTER_DIR, chineseName, 'imgs', 'face.webp')
-    return fs.existsSync(p)
+    return resolveCharacterFile(chineseName, 'imgs', 'face.webp') !== null
 }
 
 function getFaceImagePath(chineseName) {
-    const p = path.join(GENSHIN_CHARACTER_DIR, chineseName, 'imgs', 'face.webp')
-    return fs.existsSync(p) ? p : null
+    return resolveCharacterFile(chineseName, 'imgs', 'face.webp')
 }
 
 function getAvailableLangs(langsObj) {
@@ -69,19 +65,19 @@ async function startLanguageGameReserved(e, groupId) {
         roleNames = data.names
         roleData = data.data
     } catch (err) {
-        await e.reply('角色数据加载失败，请检查 genshin-db 依赖是否安装')
+        await e.reply('角色数据还没准备好，请稍等片刻再试。若持续出现，可发送 #安装猜角色资源 检查素材状态。')
         return false
     }
 
     if (!roleNames || roleNames.length === 0) {
-        await e.reply('未获取到角色数据，请检查 genshin-db 或本地资源目录')
+        await e.reply('角色数据还没准备好，请稍等片刻再试。若持续出现，可发送 #安装猜角色资源 检查素材状态。')
         return false
     }
 
     // ★ 以中文名为主键；只保留本地有 face.webp 的
     const available = roleNames.filter(name => hasFaceImage(name))
     if (available.length < OPTION_COUNT + 1) {
-        await e.reply(`可用角色不足（需至少 ${OPTION_COUNT + 1} 个，当前 ${available.length} 个），请检查资源目录`)
+        await e.reply(await diagnoseMissingAssets('多语言玩法'))
         return false
     }
 
@@ -239,7 +235,7 @@ async function startLanguageGameForRole(e, groupId, targetName, roleNames, roleD
     // ========== 4. 生成头像 ==========
     const imgPath = getFaceImagePath(targetName)
     if (!imgPath) {
-        await e.reply(`未找到 ${targetName} 的头像图片`)
+        await e.reply(await diagnoseMissingAssets('多语言玩法'))
         return false
     }
 

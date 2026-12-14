@@ -17,7 +17,7 @@ export async function help(e) {
     return true
 }
 
-export { hint } from './internal/commands/hint.js'
-export { reveal } from './internal/commands/reveal.js'
-export { endGame } from './internal/commands/end-game.js'
-export { guess } from './internal/commands/guess.js'
+export { hint } from './commands/hint.js'
+export { reveal } from './commands/reveal.js'
+export { endGame } from './commands/end-game.js'
+export { guess } from './commands/guess.js'

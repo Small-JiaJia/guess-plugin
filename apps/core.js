@@ -7,11 +7,11 @@ export {
     games, puzzleGames, recentlyUsed, GAME_TIMEOUT, COOLDOWN_MS,
     withGameStartLock, withRoleReservation, isRoleReserved,
     replyOrThrow, cleanPuzzleGame, cleanTimeout
-} from './internal/game-state.js'
+} from './data/game-state.js'
 export {
     roleNames, aliasMap, birthdayMessages,
     loadRoleData, loadBirthdayMessages, readDataJson, getExtraData, getBirthdayMessage
-} from './internal/game-data.js'
+} from './data/game-data.js'
 
 // ---------- 工具函数 ----------
 export function randomItem(arr) {

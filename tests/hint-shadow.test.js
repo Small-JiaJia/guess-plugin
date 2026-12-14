@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 
-const hintPath = new URL('../apps/internal/commands/hint.js', import.meta.url)
+const hintPath = new URL('../apps/commands/hint.js', import.meta.url)
 
 function createShadowGame() {
     return {
@@ -46,12 +46,13 @@ async function loadHint({
             return result
         },
     }
+    // 键名必须与 apps/commands/hint.js 里的 import 说明符完全一致
     const dependencies = {
-        '../../core.js': core,
-        '../../image.js': { generateCrop() {}, enlargeCrop() {}, renderPuzzleState() {} },
-        '../../icon.js': { buildHintMessage() {} },
-        '../../pixel.js': { handlePixelHint },
-        '../../shadow.js': {
+        '../core.js': core,
+        '../image.js': { generateCrop() {}, enlargeCrop() {}, renderPuzzleState() {} },
+        '../icon.js': { buildHintMessage() {} },
+        '../pixel.js': { handlePixelHint },
+        '../shadow.js': {
             computeInnerCells: (_data, _gridSize, revealed) => revealed
                 .flatMap((value, index) => value ? [] : [index]),
             countAllInnerCells: () => 5,

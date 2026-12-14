@@ -17,7 +17,18 @@ import {
     getFixedIconPath,
     generateCrop
 } from './image.js'
-import REGION_MAP from '../data/roleinformation.js'
+import { getRoleInfo } from './data/food-data.js'
+import { notInstalledMessage } from './install.js'
+
+/**
+ * 素材缺失时的统一引导文案。
+ *
+ * 本插件启动时不下载任何图片，首次使用需用户主动安装，
+ * 所以缺图时不能只说「请检查图片目录」——那会让用户以为是文件坏了。
+ */
+function needsInstallMessage(modeName) {
+    return notInstalledMessage(`${modeName}玩法`)
+}
 
 // ---------- 启动图标游戏 ----------
 export async function startIconGame(e, baseMode, difficulty, modeName) {
@@ -32,7 +43,7 @@ export async function startIconGame(e, baseMode, difficulty, modeName) {
 async function startIconGameReserved(e, baseMode, difficulty, modeName, groupId) {
     const { roleNames: loadedNames } = await loadRoleData()
     if (!loadedNames || loadedNames.length === 0) {
-        await e.reply('角色数据加载失败，请检查')
+        await e.reply('角色数据还没准备好，请稍等片刻再试。若持续出现，可发送 #安装猜角色资源 检查素材状态。')
         return false
     }
 
@@ -56,14 +67,14 @@ async function startIconGameReserved(e, baseMode, difficulty, modeName, groupId)
     let imageNames = []
     for (const name of loadedNames) {
         if (baseMode === 'food') {
-            const info = REGION_MAP[name]
+            const info = getRoleInfo(name)
             if (!info || !info.specialDish) continue
         }
         if (checkImageExists(mode, name)) imageNames.push(name)
     }
 
     if (imageNames.length === 0) {
-        await e.reply(`未找到任何角色的${modeName}图标，请检查图片目录`)
+        await e.reply(needsInstallMessage(modeName))
         return false
     }
 
@@ -83,7 +94,7 @@ async function startIconGameReserved(e, baseMode, difficulty, modeName, groupId)
     }
 
     if (availableNames.length === 0) {
-        await e.reply(`未找到任何角色的${modeName}图标，请检查图片目录`)
+        await e.reply(needsInstallMessage(modeName))
         return false
     }
 

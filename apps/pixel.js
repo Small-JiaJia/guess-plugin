@@ -14,6 +14,7 @@ import {
     replyOrThrow, COOLDOWN_MS,
     getExtraData
 } from './core.js'
+import { diagnoseMissingAssets } from './install.js'
 import {
     checkImageExists,
     getImagePath
@@ -75,7 +76,7 @@ export async function startPixelGame(e) {
 async function startPixelGameReserved(e, groupId) {
     const { roleNames: loadedNames } = await loadRoleData()
     if (!loadedNames || loadedNames.length === 0) {
-        await e.reply('角色数据加载失败，请检查')
+        await e.reply('角色数据还没准备好，请稍等片刻再试。若持续出现，可发送 #安装猜角色资源 检查素材状态。')
         return false
     }
 
@@ -85,7 +86,7 @@ async function startPixelGameReserved(e, groupId) {
     const imageNames = loadedNames.filter(name => checkImageExists(mode, name))
     const allAvailable = imageNames.filter(name => !isRoleReserved(name))
     if (imageNames.length === 0) {
-        await e.reply('未找到可用的立绘图片，请检查资源')
+        await e.reply(await diagnoseMissingAssets('像素玩法'))
         return false
     }
     if (allAvailable.length === 0) {
@@ -102,7 +103,7 @@ async function startPixelGameReserved(e, groupId) {
     }
 
     if (availableNames.length === 0) {
-        await e.reply('未找到可用的立绘图片，请检查资源')
+        await e.reply(await diagnoseMissingAssets('像素玩法'))
         return false
     }
 
@@ -119,7 +120,7 @@ async function startPixelGameForRole(e, groupId, name, commitRole) {
 
     const imgPath = getImagePath('splash', name)
     if (!imgPath) {
-        await e.reply(`未找到 ${name} 的立绘图片`)
+        await e.reply(await diagnoseMissingAssets('像素玩法'))
         return false
     }
 

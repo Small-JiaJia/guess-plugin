@@ -11,6 +11,7 @@ import {
     withGameStartLock, withRoleReservation, isRoleReserved,
     replyOrThrow, COOLDOWN_MS
 } from './core.js'
+import { diagnoseMissingAssets } from './install.js'
 import {
     checkImageExists,
     getImagePath,
@@ -71,7 +72,12 @@ async function startGameReserved(e, mode, groupId) {
     // 注意：主入口会预先加载，但这里为安全可再检查
     const { roleNames: loadedNames } = await loadRoleData()
     if (!loadedNames || loadedNames.length === 0) {
-        await e.reply('角色数据加载失败，请检查')
+        // 数据层异常（非缺图）：多半是首次启动时 genshin-db 尚未生成缓存
+        await e.reply([
+            '角色数据还没准备好，请稍等片刻再试。',
+            '',
+            '若持续出现，可发送 #安装猜角色资源 检查素材状态。',
+        ].join('\n'))
         return false
     }
 
@@ -79,7 +85,7 @@ async function startGameReserved(e, mode, groupId) {
     const imageNames = loadedNames.filter(name => checkImageExists(mode, name))
     const allAvailable = imageNames.filter(name => !isRoleReserved(name))
     if (imageNames.length === 0) {
-        await e.reply(`未找到可用的角色图片 (模式: ${mode})`)
+        await e.reply(await diagnoseMissingAssets('该玩法'))
         return false
     }
     if (allAvailable.length === 0) {
@@ -96,7 +102,7 @@ async function startGameReserved(e, mode, groupId) {
     }
 
     if (availableNames.length === 0) {
-        await e.reply(`未找到可用的角色图片 (模式: ${mode})`)
+        await e.reply(await diagnoseMissingAssets('该玩法'))
         return false
     }
 
@@ -107,7 +113,7 @@ async function startGameReserved(e, mode, groupId) {
 async function startGameForRole(e, mode, groupId, name, commitRole) {
     const imgPath = getImagePath(mode, name)
     if (!imgPath) {
-        await e.reply(`未找到可用的角色图片 (模式: ${mode})`)
+        await e.reply(await diagnoseMissingAssets('该玩法'))
         return false
     }
 

@@ -41,7 +41,15 @@ test('language start reports when every target is already reserved', async () =>
         ['fs', exportsModule({}, { default: { existsSync: () => true } })],
         ['path', exportsModule({}, { default: path })],
         ['url', exportsModule({ fileURLToPath: () => '/plugin/apps/language.js' })],
-        ['./internal/language-data.js', exportsModule({ loadAllRoleData: async () => ({ names: roleNames, data: {} }) })],
+        ['./data/language-data.js', exportsModule({ loadAllRoleData: async () => ({ names: roleNames, data: {} }) })],
+        ['./shared/resource-resolver.js', exportsModule({
+            resolveCharacterFile: () => '/plugin/apps/resources/genshin/character/角色0/imgs/face.webp',
+            isMiaoAvailable: () => true,
+        })],
+        ['./install.js', exportsModule({
+            diagnoseMissingAssets: async () => '缺素材，请发送 #安装猜角色资源',
+            notInstalledMessage: () => '缺素材',
+        })],
         ['./core.js', exportsModule(core)],
     ])
     const source = await readFile(new URL('../apps/language.js', import.meta.url), 'utf8')

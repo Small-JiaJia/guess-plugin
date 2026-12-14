@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isRoleReserved, recentlyUsed, withRoleReservation } from '../apps/internal/game-state.js'
+import { isRoleReserved, recentlyUsed, withRoleReservation } from '../apps/data/game-state.js'
 
 test('reserves a character across groups while allowing other characters to start', async () => {
     const role = 'reservation-test-role'
