@@ -59,6 +59,18 @@ export const BIRTHDAY_FINGERPRINT_FILE = path.join(CACHE_DIR, 'birthday-fingerpr
  */
 export const MIYOUSHE_POST_INDEX_FILE = path.join(CACHE_DIR, 'miyoushe-post-index.json')
 
+/**
+ * 动漫脸检测模型（ONNX，约 12MB）。
+ *
+ * 来源：deepghs/anime_face_detection · face_detect_v1.4_n（MIT）。
+ * 由 `#安装猜角色资源` 阶段下载到 cache/，不进 git。
+ * face-detector.js 加载它做精确避脸；缺失时静默降级为启发式避脸。
+ */
+export const FACE_MODEL_FILE = path.join(CACHE_DIR, 'anime-face-model.onnx')
+/** 脸检测模型下载源（HF 镜像，大陆可达） */
+export const FACE_MODEL_URL =
+    'https://hf-mirror.com/deepghs/anime_face_detection/resolve/main/face_detect_v1.4_n/model.onnx'
+
 /** 某个角色的素材目录 */
 export function characterDir(name) {
     return path.join(CHARACTER_DIR, name)

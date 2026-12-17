@@ -16,7 +16,72 @@ import {
     listCharacterFiles,
 } from './shared/resource-resolver.js'
 import { renderPuzzleState } from './engine/image-puzzle.js'
+import { selectCropRegion } from './engine/crop-selector.js'
+import { detectFaces } from './engine/face-detector.js'
 export { generateVoronoiFragments, renderPuzzleState, renderPuzzleReveal } from './engine/image-puzzle.js'
+
+// 使用新选区算法的 6 条指令。其余 mode 一律走原有分支，确保「别的不动」。
+const SMART_CROP_MODES = new Set([
+    'avatar', 'avatar_side', 'gacha', 'hard', 'hell', 'splash',
+])
+export { SMART_CROP_MODES }
+
+export { selectCropRegion }
+
+// ---------- 选区参数单一数据源 ----------
+// 6 条指令的裁剪比例、边长下限、避脸/避中心强度全部收敛到这一张表。
+// ratio: 裁剪边长占图片短边的比例；minSide: 边长下限（低分辨率头像类用更小下限）
+// avoidFace: 躲开最高复杂度（脸）的强度；avoidCenter: 强制选离中心更远区域的强度
+// 文档 算法重写方案.md 的旧表格仅为历史基线，当前值以本表为准。
+const CROP_PARAMS = {
+    avatar:     { ratio: 0.18, minSide: 30, avoidFace: 0.7, avoidCenter: 1.0 },
+    avatar_side:{ ratio: 0.20, minSide: 30, avoidFace: 0.7, avoidCenter: 0.8 },
+    gacha:      { ratio: 0.25, minSide: 50, avoidFace: 1.0, avoidCenter: 0 },
+    hard:       { ratio: 0.25, minSide: 50, avoidFace: 1.0, avoidCenter: 0 },
+    hell:       { ratio: 0.25, minSide: 50, avoidFace: 1.0, avoidCenter: 0 },
+    splash:     { ratio: 0.10, minSide: 50, avoidFace: 1.0, avoidCenter: 0 },
+}
+const ZOOM_FACTOR = 1.4   // 放大步长：比旧 1.5 平缓，多约 1 次提示，每步新增面积更小
+// 非 SMART 模式的旧行为参数：生日贺图沿用 10%，其余（名片/像素/puzzle 等）25%、下限 50
+function getCropParams(mode) {
+    return CROP_PARAMS[mode] ||
+        (mode === 'birthday' ? { ratio: 0.10, minSide: 50, avoidFace: 0, avoidCenter: 0 }
+                             : { ratio: 0.25, minSide: 50, avoidFace: 0, avoidCenter: 0 })
+}
+export { CROP_PARAMS }
+
+/**
+ * 同心放大提示（6 条指令专用）。
+ * 锁定初始块的中心，裁剪框以该中心为原点越放越大（边界夹紧）。
+ * 玩家始终在画面同一位置看到那一块，只是范围逐渐扩大。
+ * 放大系数 ZOOM_FACTOR=1.4，比旧 1.5 平缓，多约 1 次提示。
+ * 返回是否已覆盖整图短边。
+ */
+export function smartHintCrop(game, filePath) {
+    const { imageWidth: W, imageHeight: H, cropSide, cropX, cropY } = game
+    const minSide = Math.min(W, H)
+    let newSide = Math.min(minSide, Math.round(cropSide * ZOOM_FACTOR))
+    if (newSide <= cropSide) newSide = Math.min(minSide, cropSide + 8)
+
+    // 同心放大：中心固定，边界夹紧
+    const cx = cropX + cropSide / 2, cy = cropY + cropSide / 2
+    let newX = Math.round(cx - newSide / 2)
+    let newY = Math.round(cy - newSide / 2)
+    newX = Math.max(0, Math.min(W - newSide, newX))
+    newY = Math.max(0, Math.min(H - newSide, newY))
+    game.cropX = newX
+    game.cropY = newY
+    game.cropSide = newSide
+    game.hints = (game.hints || 0) + 1
+
+    const bounds = { left: newX, top: newY, width: newSide, height: newSide }
+    if (!(game.shownBounds || []).some(b =>
+        b.left === bounds.left && b.top === bounds.top &&
+        b.width === bounds.width && b.height === bounds.height)) {
+        game.shownBounds = [...(game.shownBounds || []), bounds]
+    }
+    return newSide >= minSide
+}
 
 function getConstellationIconPaths(name) {
     return Array.from({ length: 6 }, (_, index) => index + 1)
@@ -242,15 +307,37 @@ export async function generateCrop(game) {
     // 初始化裁剪参数（如果尚未初始化）
     if (!game.cropSide) {
         const shortSide = Math.min(w, h)
-        let ratio = 0.25
-        if (mode === 'splash' || mode === 'birthday') {
-            ratio = 0.10   // 立绘和生日贺图使用更小裁剪
-        }
-        const side = Math.min(shortSide, Math.max(50, Math.round(shortSide * ratio)))
+        const params = getCropParams(mode)
+        const side = Math.min(shortSide, Math.max(params.minSide, Math.round(shortSide * params.ratio)))
 
-        // 智能裁剪：立绘和生日贺图使用内容感知算法
-        if (mode === 'splash' || mode === 'birthday') {
-            const isBirthday = (mode === 'birthday')
+        // ★ 新选区算法：仅 6 条指定指令。N2 压缩率 + N1 稀有度 + N6 视觉去重。
+        //   失败时回退到该模式原有的随机位置策略，不中断游戏。
+        if (SMART_CROP_MODES.has(mode)) {
+            let placed = false
+            const faceBoxes = await detectFaces(filePath)
+            const region = await selectCropRegion({
+                filePath, side, imageWidth: w, imageHeight: h,
+                shownBounds: game.shownBounds || [],
+                // 旧 splash 分支并未排除四角（cornerMargin=0），仅 birthday 有该约束
+                edgeInset: false,
+                avoidFace: params.avoidFace,
+                avoidCenter: params.avoidCenter,
+                faceBoxes,
+            })
+            if (region) {
+                game.cropX = region.x
+                game.cropY = region.y
+                placed = true
+            }
+            if (!placed) {
+                const maxX = w - side, maxY = h - side
+                game.cropX = Math.round(Math.random() * Math.max(0, maxX))
+                game.cropY = Math.round(Math.random() * Math.max(0, maxY))
+            }
+        }
+        // 智能裁剪（旧）：生日贺图保留原内容感知算法，其余玩法不动
+        else if (mode === 'birthday') {
+            const isBirthday = true
             const cornerMargin = isBirthday ? 0.15 : 0.0
 
             // ---- 候选生成（带距离约束和四角排除） ----

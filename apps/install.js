@@ -29,6 +29,8 @@ import {
     CHARACTER_DIR,
     BIRTHDAY_DATA_FILE,
     MIYOUSHE_POST_INDEX_FILE,
+    FACE_MODEL_FILE,
+    FACE_MODEL_URL,
 } from './shared/paths.js'
 
 /**
@@ -62,6 +64,7 @@ export const INSTALL_INTRO = [
     '1. 生日贺语与贺图（约 460 张，220 MB）',
     '2. 特色料理图标（约 120 张，2 MB）',
     '3. 米游社补位与缺图回填（按需）',
+    '4. 动漫脸检测模型（约 12 MB，用于精确避开脸部）',
     '',
     '合计约 220 MB，视网络需 5~20 分钟。',
     '安装期间其它玩法可正常使用，但不要重复发送本指令。',
@@ -155,6 +158,7 @@ export function checkAssetsInstalled() {
  */
 export async function getAssetStatus() {
     const { isMiaoAvailable } = await import('./shared/resource-resolver.js')
+    const { isFaceDetectorAvailable } = await import('./engine/face-detector.js')
     const base = checkAssetsInstalled()
     const text = checkTextData()
 
@@ -162,8 +166,27 @@ export async function getAssetStatus() {
         ...base,
         ...text,
         miaoAvailable: isMiaoAvailable(),
+        faceModel: isFaceDetectorAvailable(),
         installing: isInstalling(),
         stage: installProgress.stage,
+    }
+}
+
+/**
+ * 从状态快照派生展示/判定用的标志位。
+ *
+ * 集中在一处，避免「展示行」与「needDownload 判定」对同一字段做出不同解释
+ * （历史上 faceModel 的 undefined/false 就曾在此分叉，导致测试出现假失败）。
+ */
+export function deriveStatusFlags(status) {
+    const { birthdayRoles = 0, foodRoles = 0, birthdayMessages = 0, faceModel } = status
+    return {
+        // 旧调用方可能不传 faceModel；undefined 时既不高亮也不算缺失
+        showFaceRow: faceModel !== undefined,
+        faceMissing: faceModel === false,
+        needDownload:
+            birthdayRoles === 0 || foodRoles === 0 ||
+            birthdayMessages === 0 || faceModel === false,
     }
 }
 
@@ -172,8 +195,9 @@ export function renderAssetStatus(status) {
     const {
         totalRoles, birthdayRoles, foodRoles,
         birthdayMessages = 0, postIndex = 0,
-        miaoAvailable, installing, stage,
+        miaoAvailable, faceModel, installing, stage,
     } = status
+    const { showFaceRow, needDownload } = deriveStatusFlags(status)
 
     const mark = (ok, partial) => (ok ? '✅' : partial ? '⚠️' : '❌')
 
@@ -204,8 +228,16 @@ export function renderAssetStatus(status) {
         `${mark(foodRoles > 0, false)} 特色料理：${foodRoles}/${totalRoles} 个角色`
     )
 
-    const needDownload =
-        birthdayRoles === 0 || foodRoles === 0 || birthdayMessages === 0
+    // 脸检测模型：精确避脸用，缺失时自动退回启发式（仍能玩）
+    // undefined = 旧调用方未传该字段，不显示这一行
+    if (showFaceRow) {
+        lines.push('')
+        lines.push(
+            `${mark(faceModel, false)} 脸检测模型` +
+            (faceModel ? '：已就绪（精确避脸）' : '：未安装（将退回启发式避脸）')
+        )
+        if (!faceModel) lines.push('   安装后可精确避开脸部，需重新 pnpm install -P 并下载模型')
+    }
 
     lines.push('')
 
@@ -259,6 +291,41 @@ export async function diagnoseMissingAssets(modeName = '该模式') {
 }
 
 /**
+ * 下载动漫脸检测模型（约 12MB），用于精确避脸。
+ *
+ * 用「临时文件 + rename 原子落盘」：中途中断不会留下半截文件污染正式路径。
+ * 已存在且体积合理（>1MB）时直接跳过，支持重试。
+ *
+ * @returns {Promise<{ skipped: boolean, bytes: number }>}
+ */
+export async function updateFaceModel() {
+    const MIN_SIZE = 1024 * 1024
+    try {
+        if (fs.existsSync(FACE_MODEL_FILE) && fs.statSync(FACE_MODEL_FILE).size > MIN_SIZE) {
+            return { skipped: true, bytes: fs.statSync(FACE_MODEL_FILE).size }
+        }
+    } catch { /* 继续下载 */ }
+
+    const tmp = FACE_MODEL_FILE + '.tmp'
+    fs.mkdirSync(path.dirname(FACE_MODEL_FILE), { recursive: true })
+
+    const resp = await fetch(FACE_MODEL_URL, { signal: AbortSignal.timeout(120000) })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+
+    const chunks = []
+    let bytes = 0
+    for await (const chunk of resp.body) {
+        chunks.push(chunk)
+        bytes += chunk.length
+    }
+    if (bytes < MIN_SIZE) throw new Error(`模型过小（${bytes}B），疑似下载失败`)
+
+    fs.writeFileSync(tmp, Buffer.concat(chunks))
+    fs.renameSync(tmp, FACE_MODEL_FILE)   // 原子落盘
+    return { skipped: false, bytes }
+}
+
+/**
  * 依次执行各阶段下载，单阶段失败不影响后续。
  *
  * @param {(msg: string) => Promise<void>} report 进度回调
@@ -308,6 +375,10 @@ async function runInstall(report) {
     await run('缺图回填', async () => {
         const { backfillMissingImages } = await import('./data/miyoushe-index.js')
         return backfillMissingImages({ incremental: true })
+    })
+
+    await run('脸检测模型（精确避脸）', async () => {
+        return updateFaceModel()
     })
 
     return { ok: stages.every(s => s.ok), stages }

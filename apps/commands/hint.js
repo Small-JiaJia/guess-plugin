@@ -1,5 +1,5 @@
 import { games, puzzleGames, randomItem, shuffleArray, replyOrThrow, cleanTimeout } from '../core.js'
-import { generateCrop, enlargeCrop, renderPuzzleState } from '../image.js'
+import { generateCrop, enlargeCrop, renderPuzzleState, SMART_CROP_MODES, smartHintCrop } from '../image.js'
 import { buildHintMessage } from '../icon.js'
 import { handlePixelHint } from '../pixel.js'
 import { computeInnerCells, countAllInnerCells, renderShadowImage } from '../shadow.js'
@@ -262,7 +262,35 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         return true
     }
 
-    // 普通模式：扩大裁剪
+    // ★ 6 条指令：同心放大（初始块固定在画面同一位置，越放越大）
+    if (SMART_CROP_MODES.has(game.mode)) {
+        const nextGame = { ...game, shownBounds: [...(game.shownBounds || [])] }
+        const full = await smartHintCrop(nextGame, game.imgPath)
+        try {
+            const buffer = await generateCrop(nextGame)
+            if (!isCurrentGame()) return false
+            await replyOrThrow(e, [segment.image(buffer), '\n已扩大显示范围'])
+            if (!isCurrentGame()) return false
+            Object.assign(game, {
+                cropX: nextGame.cropX,
+                cropY: nextGame.cropY,
+                cropSide: nextGame.cropSide,
+                hints: nextGame.hints,
+                shownBounds: nextGame.shownBounds,
+                imageWidth: nextGame.imageWidth,
+                imageHeight: nextGame.imageHeight,
+            })
+            if (full) {
+                await e.reply('图片已完全显示，再提示将揭示答案')
+            }
+        } catch (err) {
+            logger?.error('[猜角色] 提示生成失败', err)
+            await e.reply(`提示失败：${err.message}`)
+        }
+        return true
+    }
+
+    // 普通模式：扩大裁剪（其余玩法保持原样）
     const minSide = Math.min(game.imageWidth, game.imageHeight)
     if (game.cropSide >= minSide) {
         await reveal(e)

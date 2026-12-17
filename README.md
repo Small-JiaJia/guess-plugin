@@ -2,7 +2,7 @@
 
 面向 [Miao-Yunzai](https://github.com/yoimiya-kokomi/Miao-Yunzai) 的猜角色插件，包含 20 余种猜图玩法。
 
-> 本项目由 AI 辅助编写，不保证兼容所有 Yunzai 分支。遇到问题请带上日志自行排查。
+> 本项目后续由 AI 辅助编写，不保证兼容所有 Yunzai 分支。遇到问题请带上日志自行排查。
 
 ---
 
