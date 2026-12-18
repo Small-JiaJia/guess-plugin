@@ -1,11 +1,11 @@
 // ============================================================
 // 模块：像素猜角色 (pixel)
-// 职责：将立绘转为 8x8 像素马赛克，让群友猜角色
+// 职责：游戏编排——选角色、开局预计算像素帧、提示切档、揭晓。
+// 图像算法位于 ./engine/pixel-engine.js（保持原图比例、矩形输出）。
 // 路径：./plugins/guess-plugin/apps/pixel.js
-// 依赖：core, image, sharp
+// 依赖：core, image, pixel-engine, sharp
 // ============================================================
 
-import sharp from 'sharp'
 import {
     games, recentlyUsed,
     loadRoleData,
@@ -19,47 +19,14 @@ import {
     checkImageExists,
     getImagePath
 } from './image.js'
+import {
+    PIXEL_STAGES,
+    preparePixelFrames,
+    renderPixelOriginal
+} from './engine/pixel-engine.js'
 
-// 分辨率阶梯（网格数），从小到大：8 → 12 → 16 → 24 → 32
-export const GRID_STAGES = [8, 12, 16, 24, 32]
-
-// 输出图片边长
-const OUTPUT_SIZE = 400
-// 背景颜色（白色）
-const BG_COLOR = '#ffffff'
-
-/**
- * 生成像素化图片（核心算法）
- * 原理：先缩小到 grid×grid（nearest 插值，PNG 无损），
- *       再放大到 outputSize×outputSize（nearest 插值，输出 WebP）。
- * 关键点：两次 resize 都必须使用 kernel: 'nearest'，
- *        否则默认的 lanczos 会平滑过渡，看起来就像"处理过的原图"。
- * @param {string} imagePath - 原图路径
- * @param {number} grid - 网格数（如 8、12、16...）
- * @param {number} outputSize - 输出边长
- * @param {string} bgColor - 背景色（十六进制）
- * @returns {Promise<Buffer>}
- */
-async function generatePixelImage(imagePath, grid, outputSize = OUTPUT_SIZE, bgColor = BG_COLOR) {
-    // 第一步：缩小到 grid×grid（无损 PNG）
-    const smallBuffer = await sharp(imagePath)
-        .flatten({ background: bgColor })            // 透明区域填充背景色
-        .resize(grid, grid, {
-            kernel: 'nearest',                       // 关键：最近邻插值
-            fit: 'fill'
-        })
-        .png()                                       // PNG 保证颜色不丢
-        .toBuffer()
-
-    // 第二步：放大到 outputSize（nearest 保证方块边缘锐利）
-    return await sharp(smallBuffer)
-        .resize(outputSize, outputSize, {
-            kernel: 'nearest',
-            fit: 'fill'
-        })
-        .webp({ quality: 90 })
-        .toBuffer()
-}
+// 导出阶梯供提示/测试使用（保留 GRID_STAGES 名称以兼容外部引用）
+export const GRID_STAGES = PIXEL_STAGES
 
 /**
  * 启动像素猜角色游戏
@@ -124,18 +91,17 @@ async function startPixelGameForRole(e, groupId, name, commitRole) {
         return false
     }
 
-    // 初始分辨率（8x8）
-    const initialGrid = GRID_STAGES[0]
-    let pixelBuffer
+    // 开局一次性预计算所有档位的像素帧（矩形输出，保持原图比例）
+    let frames
     try {
-        pixelBuffer = await generatePixelImage(imgPath, initialGrid, OUTPUT_SIZE, BG_COLOR)
+        frames = await preparePixelFrames(imgPath)
     } catch (err) {
-        logger?.error('[像素猜角色] 生成像素图失败', err)
+        logger?.error('[像素猜角色] 预计算像素帧失败', err)
         await e.reply(`生成像素图失败：${err.message}`)
         return false
     }
 
-    // 保存游戏状态
+    const initialStage = PIXEL_STAGES[0]
     const game = {
         mode: 'pixel',
         name,
@@ -145,17 +111,18 @@ async function startPixelGameForRole(e, groupId, name, commitRole) {
         extra,
         isPixelMode: true,           // 标记：像素模式
         originalPath: imgPath,
-        currentGridIndex: 0,         // 当前分辨率索引（0 → 8x8）
+        currentGridIndex: 0,         // 当前阶梯索引（0 → 短边 4 块）
+        pixelFrames: frames,         // 预计算的各档像素帧 buffer
     }
     games.set(groupId, game)
 
     try {
         await replyOrThrow(e, [
-            segment.image(pixelBuffer),
-            `\n🧱 ${initialGrid}x${initialGrid} 像素化立绘，猜猜这是谁？\n发送 #提示 提升分辨率，直接发送角色名作答`
+            segment.image(frames[0]),
+            `\n🧱 短边 ${initialStage} 块像素化立绘（保持原图比例），猜猜这是谁？\n发送 #提示 提升清晰度，直接发送角色名作答`
         ])
         commitRole()
-        logger?.info(`[像素猜角色] 群${groupId} 开始游戏，角色: ${name}，初始分辨率: ${initialGrid}x${initialGrid}`)
+        logger?.info(`[像素猜角色] 群${groupId} 开始游戏，角色: ${name}，初始短边: ${initialStage} 块`)
     } catch (err) {
         logger?.error('[像素猜角色] 发送图片失败', err)
         games.delete(groupId)
@@ -166,50 +133,46 @@ async function startPixelGameForRole(e, groupId, name, commitRole) {
 }
 
 /**
- * 处理像素模式的 #提示：提升一格分辨率
+ * 处理像素模式的 #提示：切到下一档预计算的像素帧
  * @param {object} game - 游戏状态对象
- * @param {string} groupId - 群号
- * @returns {{buffer: Buffer|null, message: string}}
+ * @returns {{buffer: Buffer|null, nextGridIndex: number, message: string}}
  */
 export async function handlePixelHint(game) {
-    // 已到达最高清晰度
-    if (game.currentGridIndex >= GRID_STAGES.length - 1) {
+    const frames = game.pixelFrames
+
+    // 兼容旧状态：没有预计算帧时，提示用户重开
+    if (!frames || !Array.isArray(frames) || frames.length === 0) {
         return {
             buffer: null,
-            message: '🔍 已是最高清晰度（32x32），请作答或发送 #看答案'
+            nextGridIndex: game.currentGridIndex || 0,
+            message: '本局像素图尚未预计算，请发送 #结束 后重新开始'
+        }
+    }
+
+    // 已到达最高清晰度
+    if (game.currentGridIndex >= frames.length - 1) {
+        return {
+            buffer: null,
+            message: `🔍 已是最高清晰度（短边 ${PIXEL_STAGES[PIXEL_STAGES.length - 1]} 块），请作答或发送 #看答案`
         }
     }
 
     const nextGridIndex = game.currentGridIndex + 1
-    const newGrid = GRID_STAGES[nextGridIndex]
-
-    try {
-        const buffer = await generatePixelImage(game.imgPath, newGrid, OUTPUT_SIZE, BG_COLOR)
-        return {
-            buffer,
-            nextGridIndex,
-            message: `🧱 分辨率已提升至 ${newGrid}x${newGrid}（第 ${nextGridIndex + 1}/${GRID_STAGES.length} 级）`
-        }
-    } catch (err) {
-        logger?.error('[像素猜角色] 生成提示图失败', err)
-        return {
-            buffer: null,
-            message: `生成提示图失败：${err.message}`
-        }
+    const newStage = PIXEL_STAGES[nextGridIndex]
+    return {
+        buffer: frames[nextGridIndex],
+        nextGridIndex,
+        message: `🧱 清晰度已提升（第 ${nextGridIndex + 1}/${PIXEL_STAGES.length} 档，短边 ${newStage} 块）`
     }
 }
 
 /**
- * 揭晓答案时使用：返回原图缩略图（可选，用于扩展对比图）
+ * 揭晓答案时使用：返回保持原图比例的缩略图
  */
 export async function renderPixelReveal(game) {
     if (!game.originalPath) return null
     try {
-        return await sharp(game.originalPath)
-            .flatten({ background: BG_COLOR })
-            .resize(OUTPUT_SIZE, OUTPUT_SIZE, { fit: 'inside' })
-            .webp({ quality: 90 })
-            .toBuffer()
+        return await renderPixelOriginal(game.originalPath)
     } catch (err) {
         logger?.error('[像素猜角色] 生成揭晓图失败', err)
         return null

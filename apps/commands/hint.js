@@ -148,7 +148,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         return true
     }
 
-    // 像素模式：逐步提升分辨率 8→12→16→24→32
+    // 像素模式：逐档提升清晰度 4→5→6→8→12→16→24（保持原图比例、矩形输出）
     if (game.isPixelMode) {
         try {
             const { buffer, message, nextGridIndex } = await handlePixelHint(game)

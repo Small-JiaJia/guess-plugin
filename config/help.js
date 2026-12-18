@@ -18,7 +18,7 @@ export const helpGroups = [
         title: '进阶玩法',
         subtitle: '改变画面表现，或挑战多语言选项',
         items: [
-            { command: '#像素猜角色', description: '从 8×8 像素图开始，#提示逐级提升至 32×32' },
+            { command: '#像素猜角色', description: '从短边 4 块像素图开始（保持原图比例），#提示逐级提升至 24 块' },
             { command: '#剪影猜角色', description: '观察剪影轮廓与逐步显露的内部纹样，#提示可揭示内部' },
             { command: '#多语言猜角色', description: '从 6 个语言选项中选出正确名称，发送 A-F 作答；不支持 #提示' }
         ]
