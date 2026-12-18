@@ -71,6 +71,17 @@ export const FACE_MODEL_FILE = path.join(CACHE_DIR, 'anime-face-model.onnx')
 export const FACE_MODEL_URL =
     'https://hf-mirror.com/deepghs/anime_face_detection/resolve/main/face_detect_v1.4_n/model.onnx'
 
+/**
+ * u2netp 显著性/抠图模型（ONNX，约 4.4MB，Apache-2.0）。
+ * 用于生日贺图的主体前景分离与 logo 识别（二期 G1b）。
+ * 输入 input.1 [1,3,320,320]；输出 7 张 [1,1,320,320]，最后一张(1965)为最终显著图。
+ * 由 `#安装猜角色资源` 下载到 cache/，缺失时生日选区自动降级到一期纯 JS 算法。
+ */
+export const U2NETP_MODEL_FILE = path.join(CACHE_DIR, 'u2netp.onnx')
+/** u2netp 下载源（HF 镜像，锁定 commit，大陆可达；sha256 前缀 309c8469258dda74） */
+export const U2NETP_MODEL_URL =
+    'https://hf-mirror.com/tomjackson2023/rembg/resolve/cd3a3d6767a7859efea31ef0f2f373582cf06d82/u2netp.onnx'
+
 /** 某个角色的素材目录 */
 export function characterDir(name) {
     return path.join(CHARACTER_DIR, name)

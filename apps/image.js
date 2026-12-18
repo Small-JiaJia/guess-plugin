@@ -18,6 +18,7 @@ import {
 import { renderPuzzleState } from './engine/image-puzzle.js'
 import { selectCropRegion } from './engine/crop-selector.js'
 import { detectFaces } from './engine/face-detector.js'
+import { selectBirthdayRegion } from './engine/birthday-crop.js'
 export { generateVoronoiFragments, renderPuzzleState, renderPuzzleReveal } from './engine/image-puzzle.js'
 
 // 使用新选区算法的 6 条指令。其余 mode 一律走原有分支，确保「别的不动」。
@@ -27,6 +28,7 @@ const SMART_CROP_MODES = new Set([
 export { SMART_CROP_MODES }
 
 export { selectCropRegion }
+export { selectBirthdayRegion } from './engine/birthday-crop.js'
 
 // ---------- 选区参数单一数据源 ----------
 // 6 条指令的裁剪比例、边长下限、避脸/避中心强度全部收敛到这一张表。
@@ -42,10 +44,11 @@ const CROP_PARAMS = {
     splash:     { ratio: 0.10, minSide: 50, avoidFace: 1.0, avoidCenter: 0 },
 }
 const ZOOM_FACTOR = 1.4   // 放大步长：比旧 1.5 平缓，多约 1 次提示，每步新增面积更小
-// 非 SMART 模式的旧行为参数：生日贺图沿用 10%，其余（名片/像素/puzzle 等）25%、下限 50
+// 非 SMART 模式的旧行为参数：生日贺图 10% + 下限 180（放大到 360 显示不超过 2×）；
+// 其余（名片/像素/puzzle 等）25%、下限 50 —— 只有 birthday 这一支改动，其它 mode 原样。
 function getCropParams(mode) {
     return CROP_PARAMS[mode] ||
-        (mode === 'birthday' ? { ratio: 0.10, minSide: 50, avoidFace: 0, avoidCenter: 0 }
+        (mode === 'birthday' ? { ratio: 0.10, minSide: 180, avoidFace: 0, avoidCenter: 0 }
                              : { ratio: 0.25, minSide: 50, avoidFace: 0, avoidCenter: 0 })
 }
 export { CROP_PARAMS }
@@ -335,8 +338,25 @@ export async function generateCrop(game) {
                 game.cropY = Math.round(Math.random() * Math.max(0, maxY))
             }
         }
-        // 智能裁剪（旧）：生日贺图保留原内容感知算法，其余玩法不动
+        // 生日贺图：一期新选区算法（G1+G4+G6+G5，纯 JS）。失败时回退到下方旧算法，不中断游戏。
         else if (mode === 'birthday') {
+            let placed = false
+            try {
+                const region = await selectBirthdayRegion({
+                    filePath, side, width: w, height: h,
+                    shownBounds: game.shownBounds || [],
+                })
+                if (region && !region.detail?.fallback) {
+                    game.cropX = region.x
+                    game.cropY = region.y
+                    placed = true
+                }
+            } catch (err) {
+                logger?.warn?.('[猜生日贺图] 新选区失败，回退旧算法：' + err.message)
+            }
+
+            if (!placed) {
+            // ---- 以下为旧算法（回退路径，原样保留） ----
             const isBirthday = true
             const cornerMargin = isBirthday ? 0.15 : 0.0
 
@@ -613,6 +633,7 @@ export async function generateCrop(game) {
                 game.cropX = bestPos.x
                 game.cropY = bestPos.y
             }
+            } // end if (!placed) —— 旧算法回退路径
         } else {
             // 其他模式：纯随机
             const maxX = w - side, maxY = h - side

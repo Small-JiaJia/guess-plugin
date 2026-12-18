@@ -31,6 +31,8 @@ import {
     MIYOUSHE_POST_INDEX_FILE,
     FACE_MODEL_FILE,
     FACE_MODEL_URL,
+    U2NETP_MODEL_FILE,
+    U2NETP_MODEL_URL,
 } from './shared/paths.js'
 
 /**
@@ -159,6 +161,7 @@ export function checkAssetsInstalled() {
 export async function getAssetStatus() {
     const { isMiaoAvailable } = await import('./shared/resource-resolver.js')
     const { isFaceDetectorAvailable } = await import('./engine/face-detector.js')
+    const { isSaliencyAvailable } = await import('./engine/u2net-saliency.js')
     const base = checkAssetsInstalled()
     const text = checkTextData()
 
@@ -167,6 +170,7 @@ export async function getAssetStatus() {
         ...text,
         miaoAvailable: isMiaoAvailable(),
         faceModel: isFaceDetectorAvailable(),
+        u2netp: isSaliencyAvailable(),
         installing: isInstalling(),
         stage: installProgress.stage,
     }
@@ -195,7 +199,7 @@ export function renderAssetStatus(status) {
     const {
         totalRoles, birthdayRoles, foodRoles,
         birthdayMessages = 0, postIndex = 0,
-        miaoAvailable, faceModel, installing, stage,
+        miaoAvailable, faceModel, u2netp, installing, stage,
     } = status
     const { showFaceRow, needDownload } = deriveStatusFlags(status)
 
@@ -237,6 +241,15 @@ export function renderAssetStatus(status) {
             (faceModel ? '：已就绪（精确避脸）' : '：未安装（将退回启发式避脸）')
         )
         if (!faceModel) lines.push('   安装后可精确避开脸部，需重新 pnpm install -P 并下载模型')
+    }
+
+    // u2netp 显著性模型：生日贺图选区的可选增强（缺失自动退回纯 JS，不影响可玩性）
+    if (u2netp !== undefined) {
+        lines.push('')
+        lines.push(
+            `${mark(u2netp, false)} 显著性模型（生日贺图增强）` +
+            (u2netp ? '：已就绪' : '：未安装（贺图选区将用纯 JS）')
+        )
     }
 
     lines.push('')
@@ -326,6 +339,40 @@ export async function updateFaceModel() {
 }
 
 /**
+ * 下载 u2netp 显著性模型（约 4.4MB），用于生日贺图选区增强。
+ * 与脸模型同款「临时文件 + rename 原子落盘」；已存在且体积合理则跳过。
+ * 可选增强：下载失败不影响游戏，选区会自动退回纯 JS。
+ *
+ * @returns {Promise<{ skipped: boolean, bytes: number }>}
+ */
+export async function updateU2netpModel() {
+    const MIN_SIZE = 2 * 1024 * 1024
+    try {
+        if (fs.existsSync(U2NETP_MODEL_FILE) && fs.statSync(U2NETP_MODEL_FILE).size > MIN_SIZE) {
+            return { skipped: true, bytes: fs.statSync(U2NETP_MODEL_FILE).size }
+        }
+    } catch { /* 继续下载 */ }
+
+    const tmp = U2NETP_MODEL_FILE + '.tmp'
+    fs.mkdirSync(path.dirname(U2NETP_MODEL_FILE), { recursive: true })
+
+    const resp = await fetch(U2NETP_MODEL_URL, { signal: AbortSignal.timeout(180000) })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+
+    const chunks = []
+    let bytes = 0
+    for await (const chunk of resp.body) {
+        chunks.push(chunk)
+        bytes += chunk.length
+    }
+    if (bytes < MIN_SIZE) throw new Error(`模型过小（${bytes}B），疑似下载失败`)
+
+    fs.writeFileSync(tmp, Buffer.concat(chunks))
+    fs.renameSync(tmp, U2NETP_MODEL_FILE)   // 原子落盘
+    return { skipped: false, bytes }
+}
+
+/**
  * 依次执行各阶段下载，单阶段失败不影响后续。
  *
  * @param {(msg: string) => Promise<void>} report 进度回调
@@ -379,6 +426,10 @@ async function runInstall(report) {
 
     await run('脸检测模型（精确避脸）', async () => {
         return updateFaceModel()
+    })
+
+    await run('显著性模型（生日贺图增强）', async () => {
+        return updateU2netpModel()
     })
 
     return { ok: stages.every(s => s.ok), stages }

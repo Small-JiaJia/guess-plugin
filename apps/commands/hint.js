@@ -1,5 +1,5 @@
 import { games, puzzleGames, randomItem, shuffleArray, replyOrThrow, cleanTimeout } from '../core.js'
-import { generateCrop, enlargeCrop, renderPuzzleState, SMART_CROP_MODES, smartHintCrop } from '../image.js'
+import { generateCrop, enlargeCrop, renderPuzzleState, SMART_CROP_MODES, smartHintCrop, selectBirthdayRegion } from '../image.js'
 import { buildHintMessage } from '../icon.js'
 import { handlePixelHint } from '../pixel.js'
 import { computeInnerCells, countAllInnerCells, renderShadowImage } from '../shadow.js'
@@ -105,16 +105,32 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         }
 
         try {
+            // Q1 线索轮转：裁剪边长不变（维持难度），只重选位置；G5 组合指纹保证与历史线索不同。
             const nextGame = {
                 ...game,
-                cropSide: 0,
-                cropX: undefined,
-                cropY: undefined,
                 shownBounds: [...(game.shownBounds || [])],
+            }
+            if (selectBirthdayRegion && game.iconPath) {
+                const region = await selectBirthdayRegion({
+                    filePath: game.iconPath,
+                    side: game.cropSide,
+                    width: game.imageWidth,
+                    height: game.imageHeight,
+                    shownBounds: nextGame.shownBounds,
+                })
+                if (region && !region.detail?.fallback) {
+                    nextGame.cropX = region.x
+                    nextGame.cropY = region.y
+                }
+            } else {
+                // 没有选区能力时（如测试 mock）沿用旧的清零重裁
+                nextGame.cropSide = 0
+                nextGame.cropX = undefined
+                nextGame.cropY = undefined
             }
             const buffer = await generateCrop(nextGame)
             if (!isCurrentGame()) return false
-            await replyOrThrow(e, [segment.image(buffer), '\n已刷新视角'])
+            await replyOrThrow(e, [segment.image(buffer), '\n已刷新视角（新线索）'])
             if (!isCurrentGame()) return false
             Object.assign(game, {
                 cropSide: nextGame.cropSide,
