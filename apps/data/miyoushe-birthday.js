@@ -23,11 +23,11 @@ import { createThrottle } from '../shared/throttle.js'
 import { createFingerprintStore } from '../shared/fingerprint.js'
 import { CHARACTER_DIR, BIRTHDAY_FINGERPRINT_FILE } from '../shared/paths.js'
 import {
-    getBirthdayMessages,
     getBirthdayMessageOf,
     upsertBirthdayMessage,
 } from './birthday-data.js'
-import { getCharacterData } from './character-data.js'
+import { getCharacterData, getAllCharacterData } from './character-data.js'
+import { getPostIndexRecord } from './miyoushe-index.js'
 
 const API_BASE = 'https://bbs-api.miyoushe.com/post/wapi'
 // 28 = 原神官方公告区；75276539 = 官方发布账号
@@ -48,7 +48,8 @@ const HEADERS = {
 }
 
 const log = {
-    info: message => globalThis.logger?.info?.(message),
+    // info 走 mark：云崽的 info 只输出到控制台，mark 才会落盘到 logs/command.*.log
+    info: message => (globalThis.logger?.mark || globalThis.logger?.info)?.call(globalThis.logger, message),
     warn: message => globalThis.logger?.warn?.(message),
     error: message => globalThis.logger?.error?.(message),
 }
@@ -85,17 +86,32 @@ export function isBirthdayToday(birth, date = new Date()) {
         && Number(match[2]) === date.getDate()
 }
 
-/** 找出今天过生日的角色 */
-export function findTodaysBirthdayRoles(date = new Date(), messages = null) {
-    const source = messages || getBirthdayMessages()
+/** 找出指定日期过生日的角色（扫描全部角色基础数据，不依赖贺语表） */
+export function findBirthdayRolesOn(date = new Date(), data = null) {
+    const all = data || getAllCharacterData()
     const roles = []
 
-    for (const name of Object.keys(source)) {
-        const data = getCharacterData(name)
-        if (!data?.birth) continue
-        if (isBirthdayToday(data.birth, date)) roles.push({ name, birth: data.birth })
+    for (const [name, info] of Object.entries(all || {})) {
+        const birth = info?.birth
+        if (typeof birth !== 'string') continue
+        if (isBirthdayToday(birth, date)) roles.push({ name, birth })
     }
     return roles
+}
+
+/** 找出今天过生日的角色 */
+export function findTodaysBirthdayRoles(date = new Date(), messages = null) {
+    // messages 参数保留兼容：传入时仍按贺语表筛选；不传则扫描全部角色
+    if (messages) {
+        const roles = []
+        for (const name of Object.keys(messages)) {
+            const data = getCharacterData(name)
+            if (!data?.birth) continue
+            if (isBirthdayToday(data.birth, date)) roles.push({ name, birth: data.birth })
+        }
+        return roles
+    }
+    return findBirthdayRolesOn(date)
 }
 
 /** YYYY-MM-DD，用于按日去重 */
@@ -358,6 +374,129 @@ export async function runMiyousheBirthdaySupplement(options = {}) {
         results,
         updated: okCount,
     }
+}
+
+/**
+ * 收集最近 N 天内过生日的角色（含当天）。
+ * 用于每日自动补图：即使某天定时任务没跑到（例如进程未启动），
+ * 后续运行仍能把漏掉的生日贺图补回来。
+ */
+function recentBirthdayTargets(date, lookbackDays) {
+    const targets = []
+    for (let offset = 0; offset <= lookbackDays; offset++) {
+        const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() - offset)
+        for (const role of findBirthdayRolesOn(day)) {
+            targets.push({ role: role.name, year: day.getFullYear(), date: day })
+        }
+    }
+    return targets
+}
+
+/**
+ * 查找某角色某年生日帖：
+ *   1) 优先用已建立的米游社索引（可回看历史，成本最低）
+ *   2) 索引没有时，再按生日当天翻官方公告区最近几页
+ */
+async function resolveBirthdayPost(role, year, date) {
+    const record = getPostIndexRecord(role, year)
+    if (record && !record.early && record.postId) {
+        return { postId: record.postId, subject: record.subject, source: 'index' }
+    }
+    const post = await findBirthdayPost(role, date)
+    if (post) return { ...post, source: 'forum' }
+    return null
+}
+
+/**
+ * 补齐最近过生日角色的贺语与贺图。
+ *
+ * 与 runMiyousheBirthdaySupplement 的区别：
+ *   后者只处理「今天」且依赖 wiki 贺语表里的角色；
+ *   本函数扫描全部角色基础数据，并在 lookbackDays 内回补漏掉的日期，
+ *   主要解决 wiki 尚未收录（条目被注释）时巡检漏检的问题。
+ *
+ * @param {object} options
+ * @param {Date}    options.date         基准日期（默认今天）
+ * @param {number}  options.lookbackDays 向前回补天数（默认 7）
+ * @param {boolean} options.download     是否下载贺图（默认 true）
+ */
+export async function catchUpBirthdayArt(options = {}) {
+    const { date = new Date(), lookbackDays = 7, download = true } = options
+    const targets = recentBirthdayTargets(date, lookbackDays)
+
+    const details = []
+    let messages = 0
+    let images = 0
+    let failed = 0
+
+    for (const target of targets) {
+        const { role, year, date: birthDate } = target
+        const key = `${role}-${year}`
+        const imgPath = path.join(CHARACTER_DIR, role, 'imgs', `Birthday-${year}.webp`)
+        const result = { role, year, date: dateKey(birthDate), message: false, image: false, skipped: null }
+
+        const integrity = await fingerprints.verify(key, imgPath, { minBytes: IMAGE_MIN_BYTES })
+        const hasMessage = !!getBirthdayMessageOf(role, year)
+
+        if (integrity.valid && hasMessage) {
+            result.skipped = 'complete'
+            details.push(result)
+            continue
+        }
+
+        const post = await resolveBirthdayPost(role, year, birthDate)
+        if (!post) {
+            result.skipped = 'post-not-found'
+            details.push(result)
+            continue
+        }
+
+        const detail = await fetchPostDetail(post.postId)
+        if (!detail) {
+            result.skipped = 'post-detail-failed'
+            failed++
+            details.push(result)
+            continue
+        }
+
+        // 已有贺语（通常来自 wiki）时保留原样，只补缺失项
+        if (!hasMessage && detail.message) {
+            if (upsertBirthdayMessage(role, year, detail.message)) {
+                result.message = true
+                messages++
+            }
+        }
+
+        if (download && !integrity.valid && detail.image?.url) {
+            const webp = await downloadImage(role, year, detail.image.url)
+            if (webp) {
+                result.image = true
+                images++
+                await fingerprints.record(key, imgPath, {
+                    source: 'miyoushe',
+                    postId: post.postId,
+                    width: detail.image.width,
+                    height: detail.image.height,
+                })
+            } else {
+                failed++
+            }
+        }
+
+        details.push(result)
+        if (result.message || result.image) {
+            const parts = [result.message ? '贺语' : null, result.image ? '贺图' : null].filter(Boolean)
+            log.info(`[生日补图] 已补 ${role}-${year}：${parts.join('+')}`)
+        }
+    }
+
+    fingerprints.save()
+
+    if (messages || images || failed) {
+        log.info(`[生日补图] 检查 ${targets.length} 个近期生日角色，补贺语 ${messages} 条、补贺图 ${images} 张、失败 ${failed} 项`)
+    }
+
+    return { ok: true, checked: targets.length, messages, images, failed, details }
 }
 
 /** 启动时补位（后台执行，绝不抛错影响插件加载） */

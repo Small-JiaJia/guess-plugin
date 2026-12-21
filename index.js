@@ -6,6 +6,7 @@
 import Guess from './apps/guess.js'
 import { startCharacterDataAutoUpdate } from './apps/data/character-data.js'
 import { startRoleDataAutoUpdate } from './apps/data/role-data-auto.js'
+import { startBirthdayAutoTask } from './apps/data/birthday-auto.js'
 
 const apps = { guess: Guess }
 
@@ -60,5 +61,8 @@ logger?.info('-------------------');
 await startCharacterDataAutoUpdate()
 // 排在 character-data 之后：它复用 buildFromGenshinDb 的产物（见 role-data-auto.js 注释）
 await startRoleDataAutoUpdate()
+
+// 注册每日生日贺图自动补图定时任务（只挂定时器，不立即联网）
+startBirthdayAutoTask()
 
 export { apps };

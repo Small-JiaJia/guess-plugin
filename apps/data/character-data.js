@@ -247,6 +247,11 @@ export function getCharacterData(name) {
     return characterCache[name] || null
 }
 
+/** 获取全部角色基础数据（供每日生日补图扫描全部角色生日） */
+export function getAllCharacterData() {
+    return characterCache
+}
+
 export function reloadCharacterData() {
     characterCache = loadFromDisk()
     return characterCache

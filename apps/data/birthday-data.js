@@ -50,7 +50,8 @@ const IMAGE_TIMEOUT_MS = 30000
 const WEBP_QUALITY = 88
 
 const log = {
-    info: message => globalThis.logger?.info?.(message),
+    // info 走 mark：云崽的 info 只输出到控制台，mark 才会落盘到 logs/command.*.log
+    info: message => (globalThis.logger?.mark || globalThis.logger?.info)?.call(globalThis.logger, message),
     warn: message => globalThis.logger?.warn?.(message),
     error: message => globalThis.logger?.error?.(message),
 }
@@ -76,14 +77,25 @@ const imageThrottle = createThrottle({
 })
 
 // ---------- 内存缓存 ----------
-let messagesCache = loadMessagesFromDisk()
+let messagesCache = null
+let messagesCacheMtimeMs = 0
+messagesCache = loadMessagesFromDisk()
 let updateTask = null
 
 function isPlainObject(value) {
     return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+function getMessagesFileMtimeMs() {
+    try {
+        return fs.statSync(DATA_JSON).mtimeMs
+    } catch {
+        return 0
+    }
+}
+
 function loadMessagesFromDisk() {
+    messagesCacheMtimeMs = getMessagesFileMtimeMs()
     try {
         if (!fs.existsSync(DATA_JSON)) return {}
         const parsed = JSON.parse(fs.readFileSync(DATA_JSON, 'utf-8'))
@@ -400,6 +412,7 @@ export async function updateBirthdayData(options = {}) {
         fs.mkdirSync(path.dirname(DATA_JSON), { recursive: true })
         fs.writeFileSync(DATA_JSON, JSON.stringify(merged, null, 2) + '\n', 'utf-8')
         messagesCache = merged
+        messagesCacheMtimeMs = getMessagesFileMtimeMs()
     } catch (err) {
         log.error(`[生日贺图] 写入 birthdayMessages.json 失败：${err.message}`)
         return { ok: false, reason: err.message }
@@ -555,6 +568,8 @@ export async function buildLocalFingerprints() {
 
 // ---------- 对外接口 ----------
 export function getBirthdayMessages() {
+    // 文件被其它流程（如独立脚本或手动补图）改写后自动重读，避免进程内缓存过旧
+    if (getMessagesFileMtimeMs() !== messagesCacheMtimeMs) messagesCache = loadMessagesFromDisk()
     return messagesCache
 }
 
@@ -588,6 +603,7 @@ export function upsertBirthdayMessage(role, year, message) {
     try {
         fs.mkdirSync(path.dirname(DATA_JSON), { recursive: true })
         fs.writeFileSync(DATA_JSON, JSON.stringify(messagesCache, null, 2) + '\n', 'utf-8')
+        messagesCacheMtimeMs = getMessagesFileMtimeMs()
     } catch (err) {
         log.error(`[生日贺图] 写入 ${role} ${yearKey} 贺语失败：${err.message}`)
         return false

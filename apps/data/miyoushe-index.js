@@ -52,7 +52,8 @@ const HEADERS = {
 }
 
 const log = {
-    info: message => globalThis.logger?.info?.(message),
+    // info 走 mark：云崽的 info 只输出到控制台，mark 才会落盘到 logs/command.*.log
+    info: message => (globalThis.logger?.mark || globalThis.logger?.info)?.call(globalThis.logger, message),
     warn: message => globalThis.logger?.warn?.(message),
     error: message => globalThis.logger?.error?.(message),
 }
@@ -104,6 +105,12 @@ function saveIndex(index) {
         log.warn(`[米游社索引] 写入索引失败：${err.message}`)
         return false
     }
+}
+
+/** 查询某角色某年的官方生日帖索引记录（无则返回 null） */
+export function getPostIndexRecord(role, year) {
+    const index = loadIndex()
+    return index.posts[`${role}-${year}`] || null
 }
 
 function loadMessages() {
@@ -559,19 +566,45 @@ export async function fetchPostDetail(postId) {
 }
 
 // ---------- 缺图检测 ----------
-/** 找出「有文案但缺图或图损坏」的条目 */
+/**
+ * 找出「有文案但缺图或图损坏」的条目。
+ *
+ * 除了贺语表，还把米游社索引中已确认的常规生日帖（非 early 误收）
+ * 一并纳入巡检：wiki 页面偶尔会把刚过生日/待发布的条目用 <!-- --> 注释掉，
+ * 若只看贺语表会漏检这些角色（例如 2026-12-18 那维莱特）。
+ */
 export async function findMissingImages() {
     const messages = loadMessages()
-    const missing = []
+    const seen = new Set()
+    const candidates = []
 
     for (const [role, byYear] of Object.entries(messages)) {
         for (const year of Object.keys(byYear)) {
             const key = `${role}-${year}`
-            const filePath = path.join(CHARACTER_DIR, role, 'imgs', `Birthday-${year}.webp`)
-            const check = await fingerprints.verify(key, filePath, { minBytes: IMAGE_MIN_BYTES })
-            if (check.valid) continue
-            missing.push({ role, year, key, reason: check.reason })
+            if (seen.has(key)) continue
+            seen.add(key)
+            candidates.push({ role, year, key })
         }
+    }
+
+    const index = loadIndex()
+    for (const [key, record] of Object.entries(index.posts)) {
+        if (seen.has(key) || record?.early) continue
+        const sep = key.lastIndexOf('-')
+        if (sep <= 0) continue
+        const role = key.slice(0, sep)
+        const year = key.slice(sep + 1)
+        if (!/^\d{4}$/.test(year)) continue
+        seen.add(key)
+        candidates.push({ role, year, key })
+    }
+
+    const missing = []
+    for (const item of candidates) {
+        const filePath = path.join(CHARACTER_DIR, item.role, 'imgs', `Birthday-${item.year}.webp`)
+        const check = await fingerprints.verify(item.key, filePath, { minBytes: IMAGE_MIN_BYTES })
+        if (check.valid) continue
+        missing.push({ role: item.role, year: item.year, key: item.key, reason: check.reason })
     }
     return missing
 }
