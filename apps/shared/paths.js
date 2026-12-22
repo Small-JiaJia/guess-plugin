@@ -60,6 +60,19 @@ export const BIRTHDAY_FINGERPRINT_FILE = path.join(CACHE_DIR, 'birthday-fingerpr
 export const MIYOUSHE_POST_INDEX_FILE = path.join(CACHE_DIR, 'miyoushe-post-index.json')
 
 /**
+ * 角色冷却记录：{ "<角色名>": <上次使用的时间戳 ms> }
+ *
+ * 为什么要落盘：
+ *   冷却池原本是纯内存 Map，进程重启即清空——24 小时的冷却实际只活到下次重启。
+ *   实测 124 个有素材的角色，要连开 124 局才会让池子全空，所以"全部冷却"的回退分支
+ *   几乎不会触发；真正让同一角色重复出现的原因就是重启把记录抹掉了。
+ *
+ * 放 cache/ 而不是 data/：它是可重建的运行时状态，不是人工维护的知识。
+ * 条目按 COOLDOWN_MS 自然过期，无需人工清理。
+ */
+export const ROLE_COOLDOWN_FILE = path.join(CACHE_DIR, 'role-cooldown.json')
+
+/**
  * 动漫脸检测模型（ONNX，约 12MB）。
  *
  * 来源：deepghs/anime_face_detection · face_detect_v1.4_n（MIT）。

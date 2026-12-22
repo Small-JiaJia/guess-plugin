@@ -1,5 +1,6 @@
-import { games, puzzleGames, randomItem, shuffleArray, replyOrThrow, cleanTimeout } from '../core.js'
+import { games, puzzleGames, shuffleArray, replyOrThrow, cleanTimeout } from '../core.js'
 import { generateCrop, enlargeCrop, renderPuzzleState, SMART_CROP_MODES, smartHintCrop, selectBirthdayRegion } from '../image.js'
+import { pickRevealFragment, placeRevealedFragment } from '../engine/image-puzzle.js'
 import { buildHintMessage } from '../icon.js'
 import { handlePixelHint } from '../pixel.js'
 import { computeInnerCells, countAllInnerCells, renderShadowImage } from '../shadow.js'
@@ -59,11 +60,17 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
             return true
         }
 
-        const validUnrevealed = unrevealed.filter(f => f.score >= 0.15)
-        const targetPool = validUnrevealed.length > 0 ? validUnrevealed : unrevealed
         try {
             if (!game) throw new Error('拼图游戏状态不存在')
-            const randomFrag = randomItem(targetPool)
+            // 全域随机揭示 + 高价值偏好（位置不可预测，但少抽到看不懂的块）
+            const randomFrag = pickRevealFragment(puzzleState.fragments)
+            // 重定位：远离已揭示块，保证看得出是"新的一块"
+            placeRevealedFragment(
+                randomFrag,
+                puzzleState.fragments.filter(f => f.isRevealed),
+                puzzleState.originalWidth,
+                puzzleState.originalHeight
+            )
             const fragments = puzzleState.fragments.map(fragment =>
                 fragment === randomFrag ? { ...fragment, isRevealed: true } : fragment
             )

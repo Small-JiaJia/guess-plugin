@@ -1,5 +1,6 @@
-import { games, puzzleGames, loadRoleData, randomItem, cleanTimeout, cleanPuzzleGame, getBirthdayMessage } from '../core.js'
+import { games, puzzleGames, loadRoleData, cleanTimeout, cleanPuzzleGame, getBirthdayMessage } from '../core.js'
 import { generateCrop, renderReveal, renderPuzzleReveal } from '../image.js'
+import { pickRevealFragment, placeRevealedFragment } from '../engine/image-puzzle.js'
 import { renderPixelReveal } from '../pixel.js'
 import { renderShadowImage } from '../shadow.js'
 
@@ -59,10 +60,18 @@ export async function guess(e) {
 
         let newRevealed = false
         if (!merged) {
+            // 全域随机揭示 + 高价值偏好（位置不可预测）
             const unrevealed = puzzleState.fragments.filter(f => !f.isRevealed)
             const validUnrevealed = unrevealed.filter(f => f.score >= 0.15)
             if (validUnrevealed.length > 0) {
-                const randomFrag = randomItem(validUnrevealed)
+                const randomFrag = pickRevealFragment(puzzleState.fragments)
+                // 重定位：远离已揭示块
+                placeRevealedFragment(
+                    randomFrag,
+                    puzzleState.fragments.filter(f => f.isRevealed),
+                    puzzleState.originalWidth,
+                    puzzleState.originalHeight
+                )
                 randomFrag.isRevealed = true
                 newRevealed = true
             } else if (unrevealed.length > 0) {

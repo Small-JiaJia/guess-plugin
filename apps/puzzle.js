@@ -10,8 +10,7 @@ import {
     loadRoleData,
     randomItem, shuffleArray,
     withGameStartLock, withRoleReservation, isRoleReserved,
-    replyOrThrow, cleanPuzzleGame, COOLDOWN_MS,
-    getExtraData
+    replyOrThrow, cleanPuzzleGame, COOLDOWN_MS
 } from './core.js'
 import { diagnoseMissingAssets } from './install.js'
 import {
@@ -20,6 +19,7 @@ import {
     generateVoronoiFragments,
     generateCrop
 } from './image.js'
+import { placeRevealedFragment, FRAGMENT_MIN_SCORE } from './engine/image-puzzle.js'
 
 // ---------- 带超时的 Promise 包装 ----------
 function withTimeout(promise, ms = 30000) {
@@ -105,13 +105,6 @@ async function startPuzzleReserved(e, groupId) {
 }
 
 async function startPuzzleForRole(e, groupId, name, imageMode, modeName, imageType, fragmentCount, mergeThresholds, commitRole) {
-    // 获取角色额外信息（用于提示，但碎碎冰模式暂未使用，保留）
-    const extra = getExtraData(name)
-    if (!extra) {
-        await e.reply(`角色 ${name} 的 data.json 不存在，无法开始游戏`)
-        return false
-    }
-
     const imgPath = getImagePath(imageMode, name)
     if (!imgPath) {
         await e.reply(await diagnoseMissingAssets('碎碎冰玩法'))
@@ -128,9 +121,9 @@ async function startPuzzleForRole(e, groupId, name, imageMode, modeName, imageTy
         originalWidth = meta.width
         originalHeight = meta.height
 
-        // 生成 Voronoi 碎片（带60秒超时，内部也有递归深度限制）
+        // 生成 Voronoi 碎片（带 60s 超时；引擎内部全域随机撒点，不做 Lloyd 松弛，无递归）
         fragments = await withTimeout(
-            generateVoronoiFragments(imgPath, fragmentCount, 0.15),
+            generateVoronoiFragments(imgPath, fragmentCount),
             60000
         )
         logger?.info(`[碎碎冰猜${modeName}] 已生成 ${fragments.length} 个碎片`)
@@ -141,10 +134,16 @@ async function startPuzzleForRole(e, groupId, name, imageMode, modeName, imageTy
         return false
     }
 
-    // 初始揭示 2 块碎片（随机挑选）
-    const shuffled = shuffleArray([...fragments])
+    // 初始揭示 2 块：从"可见块"里全域随机（避免抽到几乎透明的块，那看着就像没揭示）
+    // 第 2 块避让第 1 块，否则两块挤在一起会看成 1 块
+    const visible = fragments.filter(f => f.score >= FRAGMENT_MIN_SCORE)
+    const initialPool = visible.length >= 2 ? visible : fragments
+    const shuffled = shuffleArray([...initialPool])
     for (let i = 0; i < Math.min(2, shuffled.length); i++) {
         shuffled[i].isRevealed = true
+        if (i > 0) {
+            placeRevealedFragment(shuffled[i], [shuffled[0]], originalWidth, originalHeight)
+        }
     }
 
     // 构建碎碎冰游戏状态
@@ -156,7 +155,6 @@ async function startPuzzleForRole(e, groupId, name, imageMode, modeName, imageTy
         groupId,
         startedAt: Date.now(),
         imgPath,
-        extra,
         wrongCount: 0,
         mergeThresholds: mergeThresholds,
         totalCount: fragments.length,
