@@ -128,7 +128,7 @@ async function startBirthdayForRole(e, groupId, name, commitRole) {
         const buffer = await generateCrop(game)
         game.startedAt = Date.now()
         games.set(groupId, game)
-        await replyOrThrow(e, [segment.image(buffer), '\n发送 #提示 刷新视角'])
+        await replyOrThrow(e, [segment.image(buffer), '\n\n发送 #提示 刷新视角'])
         commitRole()
         logger?.info(`[猜生日贺图] 群${groupId} 开始游戏，角色: ${name}, 年份: ${year}`)
     } catch (err) {

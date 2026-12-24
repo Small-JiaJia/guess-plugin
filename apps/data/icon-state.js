@@ -15,6 +15,7 @@ import {
 import { MIAO_CHARACTER_DIR, listCharacterFiles } from '../shared/resource-resolver.js'
 import { getAllCharacterData } from './character-data.js'
 import { getAllRoleInfo } from './food-data.js'
+import { getTalentData } from './talent-data.js'
 import { buildIconHashIndex, buildValueCounts, iconSlot } from '../engine/icon-index.js'
 import { buildHintContext } from '../engine/icon-hint-planner.js'
 
@@ -187,7 +188,24 @@ export function getIconCandidates(role, baseMode) {
             .filter(({ file }) => /^cons-\d+\.webp$/i.test(file))
             .map(({ file, path: p }) => ({ file, path: p, hash: md5(fs.readFileSync(p)) }))
     }
+    if (baseMode === 'talent') {
+        return listCharacterFiles(role, 'icons')
+            .filter(({ file }) => /^passive-\d+\.webp$/i.test(file))
+            .map(({ file, path: p }) => ({ file, path: p, hash: md5(fs.readFileSync(p)) }))
+    }
     return []
+}
+
+/** 天赋图标全部撞车（或缺失）的角色：无论如何都无法靠图标唯一确定，必须排除 */
+export function getUnplayableTalentRoles() {
+    const index = getIconHashIndex()
+    const out = new Set()
+    const roles = new Set([...Object.keys(getAllCharacterData()), ...index.byRole.keys()])
+    for (const role of roles) {
+        const list = index.byRole.get(role)?.get('talent') || []
+        if (!list.length || list.every(e => index.crossRoleHashes.has(e.hash))) out.add(role)
+    }
+    return out
 }
 
 // ---------- 提示上下文 ----------
@@ -214,13 +232,17 @@ export function getHintContext({ force = false } = {}) {
     const foodInfo = getAllRoleInfo()
     const names = Object.keys(charData)
     const roles = []
-    const themeNames = { food: [], constellation: [] }
+    const talentInfo = getTalentData()
+    const themeNames = { food: [], constellation: [], talent: [] }
     for (const name of names) {
         const extra = extraOf(charData[name], foodInfo[name] || {})
         if (!extra) continue
         roles.push({ name, extra })
         if (extra.specialDish) themeNames.food.push(extra.specialDish)
         if (extra.astro) themeNames.constellation.push(extra.astro)
+        for (const item of talentInfo[name] || []) {
+            if (item?.name) themeNames.talent.push(item.name)
+        }
     }
     const index = getIconHashIndex()
     const slotCounts = new Map()
@@ -232,7 +254,10 @@ export function getHintContext({ force = false } = {}) {
         }
         for (const slot of slots) slotCounts.set(slot, (slotCounts.get(slot) || 0) + 1)
     }
-    hintContextCache = buildHintContext(roles, themeNames, names, {}, slotCounts)
+    hintContextCache = {
+        ...buildHintContext(roles, themeNames, names, {}, slotCounts),
+        talentInfo,
+    }
     return hintContextCache
 }
 

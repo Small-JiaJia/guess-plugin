@@ -41,7 +41,7 @@ export async function guess(e) {
                 logger?.error('[碎碎冰] 生成揭晓图失败', err)
             }
             let replyParts = [segment.at(e.user_id), ` 恭喜答对！答案是 ${puzzleState.name}`]
-            if (revealBuffer) replyParts.push(segment.image(revealBuffer))
+            if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
             await e.reply(replyParts)
             cleanPuzzleGame(groupId)
             return true
@@ -106,7 +106,7 @@ export async function guess(e) {
             const game = games.get(groupId)
             if (game) {
                 const buffer = await generateCrop(game)
-                await e.reply([replyMsg, segment.image(buffer)])
+                await e.reply([replyMsg, '\n\n', segment.image(buffer)])
             } else {
                 await e.reply(replyMsg)
             }
@@ -168,7 +168,7 @@ export async function guess(e) {
                 segment.at(e.user_id),
                 ` 恭喜答对！\n${game.year}年 『${game.name}』 生日贺图`
             ]
-            if (revealBuffer) replyParts.push(segment.image(revealBuffer))
+            if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
             if (formattedMsg) replyParts.push(`\n\n${formattedMsg}`)
             await e.reply(replyParts)
         } else if (game.shadowMode) {
@@ -185,7 +185,7 @@ export async function guess(e) {
                 logger?.error('[剪影猜角色] 生成全揭示图失败', err)
             }
             let replyParts = [segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`]
-            if (revealBuffer) replyParts.push(segment.image(revealBuffer))
+            if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
             await e.reply(replyParts)
         } else if (game.isIconMode) {
             const parts = [segment.at(e.user_id), ` 恭喜答对！${formatIconAnswer(game, '答案是 ')}`]
@@ -196,7 +196,7 @@ export async function guess(e) {
                 } catch (err) {
                     logger?.error('[图标猜角色] 生成揭晓图失败', err)
                 }
-                if (buffer) parts.push(segment.image(buffer))
+                if (buffer) parts.unshift(segment.image(buffer), '\n\n')
             }
             await e.reply(parts)
         } else if (game.isPixelMode) {
@@ -207,12 +207,12 @@ export async function guess(e) {
                 logger?.error('[像素猜角色] 生成原图失败', err)
             }
             let replyParts = [segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`]
-            if (originalBuffer) replyParts.push(segment.image(originalBuffer))
+            if (originalBuffer) replyParts.push('\n\n', segment.image(originalBuffer))
             await e.reply(replyParts)
         } else {
             try {
                 const revealBuffer = await renderReveal(game)
-                await e.reply([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`, segment.image(revealBuffer)])
+                await e.reply([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`, '\n\n', segment.image(revealBuffer)])
             } catch (err) {
                 logger?.error('[猜角色] 生成揭晓图失败', err)
                 await e.reply([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`])

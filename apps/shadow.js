@@ -125,7 +125,7 @@ async function startShadowGameForRole(e, groupId, name, commitRole) {
 
     try {
         games.set(groupId, game)
-        await replyOrThrow(e, [segment.image(buffer), '\n' + msg])
+        await replyOrThrow(e, [segment.image(buffer), '\n\n' + msg])
         commitRole()
         logger?.info(`[剪影猜角色] 群${groupId} 开始游戏，角色: ${name}，图源: ${path.basename(imgPath)}，内部格数: ${totalInner}`)
     } catch (err) {

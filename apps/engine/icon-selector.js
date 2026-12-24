@@ -44,16 +44,21 @@ function slotUseCount(history, baseMode, slot, now) {
  * @param {Array<{file:string, path:string, hash:string}>} opts.candidates
  * @param {object} opts.hashIndex  buildIconHashIndex 的返回值
  * @param {object} opts.history    icon-history.json
+ * @param {boolean} [opts.requireUnique] 只接受不跨角色撞车的图标，无可用时返回 null
  * @param {number} [opts.now]
  * @param {function} [opts.rng]
  * @returns {{file:string, path:string, hash:string, collision:boolean}|null}
  */
 export function selectIcon({
     role, baseMode, difficulty = '普通', candidates = [],
-    hashIndex, history = {}, now = Date.now(), rng = Math.random,
+    hashIndex, history = {}, requireUnique = false, now = Date.now(), rng = Math.random,
 }) {
     if (!candidates.length) return null
     const modeHistory = history?.icons?.[baseMode] || {}
+    const pool = requireUnique
+        ? candidates.filter(c => !isCollision(hashIndex, c.hash))
+        : candidates
+    if (!pool.length) return null
 
     const scoreOf = (c, collision) => {
         if (collision && difficulty === '困难') return -Infinity
@@ -68,7 +73,7 @@ export function selectIcon({
         return score
     }
 
-    const scored = candidates.map(c => {
+    const scored = pool.map(c => {
         const collision = isCollision(hashIndex, c.hash)
         return { ...c, collision, score: scoreOf(c, collision) }
     })

@@ -132,7 +132,7 @@ async function startGameForRole(e, mode, groupId, name, commitRole) {
         game.startedAt = Date.now()
         games.set(groupId, game)
         if (mode === 'splash') {
-            await replyOrThrow(e, [segment.image(buffer), '\n发送 #提示 获取更多信息'])
+            await replyOrThrow(e, [segment.image(buffer), '\n\n发送 #提示 获取更多信息'])
         } else {
             await replyOrThrow(e, segment.image(buffer))
         }

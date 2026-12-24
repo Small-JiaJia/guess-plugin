@@ -119,7 +119,7 @@ async function startPixelGameForRole(e, groupId, name, commitRole) {
     try {
         await replyOrThrow(e, [
             segment.image(frames[0]),
-            `\n🧱 短边 ${initialStage} 块像素化立绘（保持原图比例），猜猜这是谁？\n发送 #提示 提升清晰度，直接发送角色名作答`
+            `\n\n🧱 短边 ${initialStage} 块像素化立绘（保持原图比例），猜猜这是谁？\n发送 #提示 提升清晰度，直接发送角色名作答`
         ])
         commitRole()
         logger?.info(`[像素猜角色] 群${groupId} 开始游戏，角色: ${name}，初始短边: ${initialStage} 块`)

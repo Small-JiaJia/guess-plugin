@@ -23,6 +23,7 @@ import {
     loadIconHistory, saveIconHistory,
     loadIconBag, saveIconBag,
     getIconHashIndex, getIconCandidates, getHintContext,
+    getUnplayableTalentRoles,
 } from './data/icon-state.js'
 import { selectIcon, recordIconUse, recentHintKeys } from './engine/icon-selector.js'
 import { iconSlot } from './engine/icon-index.js'
@@ -30,9 +31,10 @@ import {
     DIFFICULTY_CONFIG, planIconHints, formatIconHintMessage,
 } from './engine/icon-hint-planner.js'
 import { drawIconRole } from './engine/icon-roster.js'
+import { getTalentForIcon } from './data/talent-data.js'
 
-/** 启用新算法的图标模式；#天赋猜角色 保持原样 */
-const V2_ICON_MODES = new Set(['constellation', 'food'])
+/** 启用新算法的图标模式 */
+const V2_ICON_MODES = new Set(['constellation', 'food', 'talent'])
 
 /**
  * 素材缺失时的统一引导文案。
@@ -78,12 +80,17 @@ async function startIconGameReserved(e, baseMode, difficulty, modeName, groupId)
     }
 
     const now = Date.now()
+    const unplayableTalent = baseMode === 'talent' ? getUnplayableTalentRoles() : new Set()
     let imageNames = []
     for (const name of loadedNames) {
+        // 少数角色（如达妮卡/安娜丝塔夏）有图标但 genshin-db 缺基础数据，
+        // 进到 startIconGameForRole 会因 getExtraData 为空而开局失败，提前剔除
+        if (!getExtraData(name)) continue
         if (baseMode === 'food') {
             const info = getRoleInfo(name)
             if (!info || !info.specialDish) continue
         }
+        if (unplayableTalent.has(name)) continue
         if (checkImageExists(mode, name)) imageNames.push(name)
     }
 
@@ -164,6 +171,7 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
             candidates: getIconCandidates(name, baseMode),
             hashIndex: getIconHashIndex(),
             history,
+            requireUnique: true,
         })
         iconPath = picked?.path || getFixedIconPath(mode, name)
         iconFile = picked?.file || null
@@ -177,6 +185,7 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
             iconFile,
             difficulty,
             context: getHintContext(),
+            role: name,
             recentKeys: recentHintKeys(history, baseMode, name),
         })
         hintCursor = Math.min(cfg.initialHints, hintPlan.length)
@@ -230,7 +239,7 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
         games.set(groupId, game)
         if (initialHintCount > 0 && game.hintIndex >= 0) {
             const msgParts = buildHintMessage(game)
-            await replyOrThrow(e, [...msgParts, segment.image(buffer)])
+            await replyOrThrow(e, [segment.image(buffer), '\n\n', ...msgParts])
         } else {
             await replyOrThrow(e, segment.image(buffer))
         }
@@ -295,13 +304,21 @@ export function formatIconAnswer(game, prefix = '答案是：') {
     const name = game?.name || ''
     const extra = game?.extra || {}
     const base = game?.iconBaseMode
-    let theme = ''
+    const lines = [`${prefix}${name}`]
     if (base === 'food' && extra.specialDish) {
-        theme = `｜特色料理：${extra.specialDish}`
+        lines.push(`特色料理：${extra.specialDish}`)
     } else if (base === 'constellation' && extra.astro) {
         const slot = iconSlot(game.iconFile)
-        theme = `｜命之座：${extra.astro}${slot ? `（第 ${slot} 命）` : ''}`
+        lines.push(`命之座：${extra.astro}${slot ? `（第 ${slot} 命）` : ''}`)
+    } else if (base === 'talent') {
+        const talent = getTalentForIcon(game.name, game.iconFile)
+        const slotMatch = String(game.iconFile || '').match(/^passive-(\d+)\.webp$/i)
+        if (talent?.name) {
+            const suffix = slotMatch ? `（第 ${Number(slotMatch[1]) + 1} 个固有天赋）` : ''
+            lines.push(`固有天赋：${talent.name}${suffix}`)
+        }
     }
-    const collision = game?.iconCollision ? '\n（该图标同时对应多个角色，属于素材重复）' : ''
-    return `${prefix}${name}${theme}${collision}`
+    let text = lines.join('\n') + '\n'
+    if (game?.iconCollision) text += '\n（该图标同时对应多个角色，属于素材重复）'
+    return text
 }

@@ -13,6 +13,10 @@ const FOOD_CATEGORY_WORDS = [
     '汤', '面', '饼', '茶', '酒', '羹', '饭', '肉', '鱼', '菜', '卷', '糕',
     '包', '串', '粥', '酥', '果', '汁', '布丁', '蛋糕', '披萨', '沙拉', '冰淇淋'
 ]
+const TALENT_KEYWORDS = [
+    '元素伤害', '重击', '精通', '体力', '烹饪', '暴击', '速度', '下落',
+    '冲刺', '治疗', '回复', '合成', '抗性', '护盾', '充能',
+]
 
 export const DIFFICULTY_CONFIG = {
     困难: { initialHints: 0, maxHints: 3, allowL3: false },
@@ -115,7 +119,7 @@ export function buildHintContext(roles, themeNames, roleNames = [], aliasMap = {
 }
 
 /** 生成一种模式下的全部候选提示项 */
-export function buildHintCandidates({ baseMode, extra, iconFile, context }) {
+export function buildHintCandidates({ baseMode, extra, iconFile, context, role }) {
     if (!extra || !context) return []
     const { attrCounts, themeNames, themeCounts, roleNames, aliasMap, slotCounts } = context
     const allTheme = themeNames[baseMode] || []
@@ -191,6 +195,63 @@ export function buildHintCandidates({ baseMode, extra, iconFile, context }) {
                     key: 'theme_mask2', label: '命座线索', tier: 0,
                     value: `命座名：${m2}`,
                     uniqueness: maskUniqueness(m2, allTheme),
+                })
+            }
+        }
+    }
+    else if (baseMode === 'talent') {
+        const slot = iconSlot(iconFile)
+        if (slot > 0) {
+            out.push({
+                key: 'theme_slot', label: '天赋线索', tier: 0,
+                value: `这是某角色的第 ${slot + 1} 个固有天赋图标`,
+                uniqueness: 1 / Math.max(1, roleNames.length),
+            })
+        }
+        const talent = context.talentInfo?.[role]?.[slot]
+        if (talent) {
+            const allDescs = Object.values(context.talentInfo || {})
+                .flat().map(t => t?.desc || '')
+            for (const kw of TALENT_KEYWORDS) {
+                if (!talent.desc?.includes(kw)) continue
+                const count = allDescs.filter(d => d.includes(kw)).length
+                if (count >= Math.ceil(1 / SAFE_MAX_UNIQUENESS)) {
+                    out.push({
+                        key: `talent_kw_${kw}`, label: '天赋线索', tier: 0,
+                        value: `这个天赋涉及「${kw}」`,
+                        uniqueness: 1 / count,
+                    })
+                }
+            }
+            if (talent.name) {
+                const name = String(talent.name)
+                const chars = [...name]
+                const sameLen = allTheme.filter(n => [...String(n)].length === chars.length).length
+                out.push({
+                    key: 'theme_len', label: '天赋线索', tier: 0,
+                    value: `固有天赋名共 ${chars.length} 字`,
+                    uniqueness: sameLen > 0 ? 1 / sameLen : 1,
+                })
+                const m1 = maskThemeName(name, 1)
+                const m2 = maskThemeName(name, 2)
+                if (m1 && isSafeThemeHint(m1, allTheme, roleNames, aliasMap)) {
+                    out.push({
+                        key: 'theme_mask1', label: '天赋线索', tier: 0,
+                        value: `固有天赋名：${m1}`,
+                        uniqueness: maskUniqueness(m1, allTheme),
+                    })
+                }
+                if (m2 && isSafeThemeHint(m2, allTheme, roleNames, aliasMap)) {
+                    out.push({
+                        key: 'theme_mask2', label: '天赋线索', tier: 0,
+                        value: `固有天赋名：${m2}`,
+                        uniqueness: maskUniqueness(m2, allTheme),
+                    })
+                }
+                out.push({
+                    key: 'theme_full', label: '固有天赋名', tier: 3,
+                    value: name,
+                    uniqueness: uniquenessOf(themeCount, name),
                 })
             }
         }
@@ -272,11 +333,14 @@ function sortTier(items, recentKeys, rng) {
  * 规划一条完整的提示序列。
  * @returns {Array<{key:string, label:string, value:string, tier:number, uniqueness:number}>}
  */
-export function planIconHints({ baseMode, extra, iconFile, difficulty = '普通', context, recentKeys = [], rng = Math.random }) {
+export function planIconHints({ baseMode, extra, iconFile, difficulty = '普通', context, role, recentKeys = [], rng = Math.random }) {
     const cfg = DIFFICULTY_CONFIG[difficulty] || DIFFICULTY_CONFIG['普通']
-    const candidates = buildHintCandidates({ baseMode, extra, iconFile, context })
+    const candidates = buildHintCandidates({ baseMode, extra, iconFile, context, role })
     const safe = candidates.filter(c => c.uniqueness <= SAFE_MAX_UNIQUENESS)
-    const l0 = shuffle(sortTier(safe.filter(c => c.tier === 0), recentKeys, rng), rng)
+    const l0Raw = shuffle(sortTier(safe.filter(c => c.tier === 0), recentKeys, rng), rng)
+    // 机制关键词（烹饪/重击/体力…）比长度/掩码更有信息感，优先作为首条主题线索
+    const kwPriority = item => (item.key.startsWith('talent_kw_') || item.key.startsWith('theme_cat_')) ? 0 : 1
+    const l0 = [...l0Raw].sort((a, b) => kwPriority(a) - kwPriority(b))
     const l1 = shuffle(sortTier(safe.filter(c => c.tier === 1), recentKeys, rng), rng)
     const l2 = shuffle(sortTier(safe.filter(c => c.tier === 2), recentKeys, rng), rng)
     const l3 = cfg.allowL3 ? shuffle(candidates.filter(c => c.tier === 3 && c.key === 'theme_full'), rng) : []
@@ -302,13 +366,12 @@ export function planIconHints({ baseMode, extra, iconFile, difficulty = '普通'
     return plan
 }
 
-/** 按 cursor 生成与现有 buildHintMessage 兼容的消息数组 */
+/** 按 cursor 生成提示文案，格式与旧版 buildHintMessage 完全一致 */
 export function formatIconHintMessage({ plan = [], cursor = 0, modeName = '猜角色' }) {
     const revealed = plan.slice(0, Math.min(cursor, plan.length))
-    // QQBot markdown 会把单个 \n 折叠成空格，块之间必须用空行（\n\n）分段
-    const parts = [`【${modeName}猜角色】\n\n`]
-    for (const h of revealed) parts.push(`${h.label}：${h.value}\n\n`)
-    parts.push(revealed.length < plan.length ? '发送 #提示 获取更多信息' : '所有提示已给出，请作答！')
+    const parts = [`【${modeName}猜角色】\n`]
+    for (const h of revealed) parts.push(`${h.label}：${h.value}\n`)
+    parts.push(revealed.length < plan.length ? '\n发送 #提示 获取更多信息' : '\n所有提示已给出，请作答！')
     return parts
 }
 

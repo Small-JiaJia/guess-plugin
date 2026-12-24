@@ -83,7 +83,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
             if (!isCurrentGame()) return false
             await replyOrThrow(e, [
                 segment.image(buffer),
-                `\n📖 #提示 揭示 1 块碎片（已揭示 ${totalRevealed}/${puzzleState.totalCount}）`
+                `\n\n📖 #提示 揭示 1 块碎片（已揭示 ${totalRevealed}/${puzzleState.totalCount}）`
             ])
             if (!isCurrentGame()) return false
             randomFrag.isRevealed = true
@@ -137,7 +137,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
             }
             const buffer = await generateCrop(nextGame)
             if (!isCurrentGame()) return false
-            await replyOrThrow(e, [segment.image(buffer), '\n已刷新视角（新线索）'])
+            await replyOrThrow(e, [segment.image(buffer), '\n\n已刷新视角（新线索）'])
             if (!isCurrentGame()) return false
             Object.assign(game, {
                 cropSide: nextGame.cropSide,
@@ -161,7 +161,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
             const { buffer, message, nextGridIndex } = await handlePixelHint(game)
             if (!isCurrentGame()) return false
             if (buffer) {
-                await replyOrThrow(e, [segment.image(buffer), '\n' + message])
+                await replyOrThrow(e, [segment.image(buffer), '\n\n' + message])
                 if (!isCurrentGame()) return false
                 game.currentGridIndex = nextGridIndex
             } else {
@@ -242,7 +242,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
             if (!isCurrentGame()) return false
             await replyOrThrow(e, [
                 segment.image(buffer),
-                `\n📖 #提示 揭示 ${revealCount} 格（内部进度 ${revealedInnerCount}/${totalInner}）`
+                `\n\n📖 #提示 揭示 ${revealCount} 格（内部进度 ${revealedInnerCount}/${totalInner}）`
             ])
             if (!isCurrentGame()) return false
             game.shadowCellRevealed = cellRevealed
@@ -268,7 +268,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
             try {
                 const buffer = await generateCrop(nextGame)
                 if (!isCurrentGame()) return false
-                await replyOrThrow(e, [...msgParts, segment.image(buffer)])
+                await replyOrThrow(e, [segment.image(buffer), '\n\n', ...msgParts])
                 if (!isCurrentGame()) return false
                 game.hintCursor = nextCursor
                 game.hintIndex = nextCursor - 1
@@ -291,7 +291,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         try {
             const buffer = await generateCrop(nextGame)
             if (!isCurrentGame()) return false
-            await replyOrThrow(e, [...msgParts, segment.image(buffer)])
+            await replyOrThrow(e, [...msgParts, '\n\n', segment.image(buffer)])
             if (!isCurrentGame()) return false
             game.hintIndex = nextHintIndex
         } catch (err) {
@@ -314,7 +314,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         try {
             const buffer = await generateCrop(nextGame)
             if (!isCurrentGame()) return false
-            await replyOrThrow(e, [segment.image(buffer), '\n已扩大显示范围'])
+            await replyOrThrow(e, [segment.image(buffer), '\n\n已扩大显示范围'])
             if (!isCurrentGame()) return false
             Object.assign(game, {
                 cropX: nextGame.cropX,
@@ -347,7 +347,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
     try {
         const buffer = await generateCrop(nextGame)
         if (!isCurrentGame()) return false
-        await replyOrThrow(e, [segment.image(buffer), '\n已扩大显示区域'])
+        await replyOrThrow(e, [segment.image(buffer), '\n\n已扩大显示区域'])
         if (!isCurrentGame()) return false
         Object.assign(game, {
             cropX: nextGame.cropX,

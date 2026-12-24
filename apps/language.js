@@ -138,7 +138,7 @@ async function startLanguageGameForRole(e, groupId, targetName, roleNames, roleD
 
     try {
         games.set(groupId, game)
-        await replyOrThrow(e, [segment.image(imgBuffer), '\n' + msg])
+        await replyOrThrow(e, [segment.image(imgBuffer), '\n\n' + msg])
         commitRole()
         const correctLetter = letters[options.findIndex(o => o.isCorrect)]
         logger?.info(`[多语言猜角色] 群${groupId} 开始游戏，角色: ${targetName}，正确选项: ${correctLetter}（${correctLang}）`)

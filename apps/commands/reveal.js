@@ -27,7 +27,7 @@ export async function reveal(e) {
             logger?.error('[碎碎冰] 生成揭晓图失败', err)
         }
         let replyParts = [`答案是：${puzzleState.name}`]
-        if (revealBuffer) replyParts.push(segment.image(revealBuffer))
+        if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
         await e.reply(replyParts)
         cleanPuzzleGame(groupId)
         return true
@@ -50,7 +50,7 @@ export async function reveal(e) {
             logger?.error('[猜生日贺图] 生成揭晓图失败', err)
         }
         let replyParts = [`答案是：\n${game.year}年 『${game.name}』 生日贺图`]
-        if (revealBuffer) replyParts.push(segment.image(revealBuffer))
+        if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
         if (formattedMsg) replyParts.push(`\n\n${formattedMsg}`)
         await e.reply(replyParts)
         games.delete(groupId)
@@ -62,7 +62,7 @@ export async function reveal(e) {
         const parts = [formatIconAnswer(game)]
         if (game.iconBaseMode) {
             try {
-                parts.push(segment.image(await generateCrop(game)))
+                parts.unshift(segment.image(await generateCrop(game)), '\n\n')
             } catch (err) {
                 logger?.error('[图标猜角色] 生成揭晓图失败', err)
             }
@@ -81,7 +81,7 @@ export async function reveal(e) {
             logger?.error('[像素猜角色] 生成原图失败', err)
         }
         let replyParts = [`答案是：${game.name}`]
-        if (originalBuffer) replyParts.push(segment.image(originalBuffer))
+        if (originalBuffer) replyParts.push('\n\n', segment.image(originalBuffer))
         await e.reply(replyParts)
         games.delete(groupId)
         return true
@@ -102,7 +102,7 @@ export async function reveal(e) {
             logger?.error('[剪影猜角色] 生成全揭示图失败', err)
         }
         let replyParts = [`答案是：${game.name}`]
-        if (revealBuffer) replyParts.push(segment.image(revealBuffer))
+        if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
         await e.reply(replyParts)
         games.delete(groupId)
         return true
@@ -118,7 +118,7 @@ export async function reveal(e) {
     // 普通模式
     try {
         const revealBuffer = await renderReveal(game)
-        await e.reply([`答案是：${game.name}`, segment.image(revealBuffer)])
+        await e.reply([`答案是：${game.name}`, '\n\n', segment.image(revealBuffer)])
     } catch (err) {
         logger?.error('[猜角色] 生成揭晓图失败', err)
         await e.reply(`答案是：${game.name}`)
