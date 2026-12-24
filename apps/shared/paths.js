@@ -73,6 +73,16 @@ export const MIYOUSHE_POST_INDEX_FILE = path.join(CACHE_DIR, 'miyoushe-post-inde
 export const ROLE_COOLDOWN_FILE = path.join(CACHE_DIR, 'role-cooldown.json')
 
 /**
+ * 图标猜角色（命座/料理）算法状态：
+ *   icon-history.json —— 图标使用历史与提示 key 历史（30 天滚动清理）
+ *   icon-bag.json      —— 按玩法分桶的洗牌袋
+ *   icon-index.json    —— 图标 md5 指纹倒排索引缓存（可重建）
+ */
+export const ICON_HISTORY_FILE = path.join(CACHE_DIR, 'icon-history.json')
+export const ICON_BAG_FILE = path.join(CACHE_DIR, 'icon-bag.json')
+export const ICON_INDEX_FILE = path.join(CACHE_DIR, 'icon-index.json')
+
+/**
  * 动漫脸检测模型（ONNX，约 12MB）。
  *
  * 来源：deepghs/anime_face_detection · face_detect_v1.4_n（MIT）。

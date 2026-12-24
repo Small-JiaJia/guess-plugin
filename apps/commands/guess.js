@@ -1,6 +1,9 @@
-import { games, puzzleGames, loadRoleData, cleanTimeout, cleanPuzzleGame, getBirthdayMessage } from '../core.js'
+import { games, puzzleGames, loadRoleData, cleanTimeout, cleanPuzzleGame, getBirthdayMessage, getExtraData } from '../core.js'
 import { generateCrop, renderReveal, renderPuzzleReveal } from '../image.js'
 import { pickRevealFragment, placeRevealedFragment } from '../engine/image-puzzle.js'
+import { diagnoseWrongGuess } from '../engine/icon-hint-planner.js'
+import { getHintContext } from '../data/icon-state.js'
+import { formatIconAnswer } from '../icon.js'
 import { renderPixelReveal } from '../pixel.js'
 import { renderShadowImage } from '../shadow.js'
 
@@ -184,8 +187,18 @@ export async function guess(e) {
             let replyParts = [segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`]
             if (revealBuffer) replyParts.push(segment.image(revealBuffer))
             await e.reply(replyParts)
-        }else if (game.isIconMode) {
-            await e.reply([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`])
+        } else if (game.isIconMode) {
+            const parts = [segment.at(e.user_id), ` 恭喜答对！${formatIconAnswer(game, '答案是 ')}`]
+            if (game.iconBaseMode) {
+                let buffer = null
+                try {
+                    buffer = await generateCrop(game)
+                } catch (err) {
+                    logger?.error('[图标猜角色] 生成揭晓图失败', err)
+                }
+                if (buffer) parts.push(segment.image(buffer))
+            }
+            await e.reply(parts)
         } else if (game.isPixelMode) {
             let originalBuffer = null
             try {
@@ -208,7 +221,23 @@ export async function guess(e) {
         games.delete(groupId)
         return true
     } else {
-        await e.reply('不对哦，再想想~')
+        let msg = '不对哦，再想想~'
+        if (game.iconBaseMode && game.hintPlan) {
+            const wrongName = aliasMap[input]
+            if (wrongName && wrongName !== game.name) {
+                try {
+                    msg = diagnoseWrongGuess({
+                        wrongName,
+                        wrongExtra: getExtraData(wrongName),
+                        answerExtra: game.extra,
+                        attrCounts: getHintContext().attrCounts,
+                    }) || msg
+                } catch (err) {
+                    logger?.error('[图标猜角色] 诊断提示失败', err)
+                }
+            }
+        }
+        await e.reply(msg)
         return true
     }
 }

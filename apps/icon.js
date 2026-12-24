@@ -19,6 +19,20 @@ import {
 } from './image.js'
 import { getRoleInfo } from './data/food-data.js'
 import { notInstalledMessage } from './install.js'
+import {
+    loadIconHistory, saveIconHistory,
+    loadIconBag, saveIconBag,
+    getIconHashIndex, getIconCandidates, getHintContext,
+} from './data/icon-state.js'
+import { selectIcon, recordIconUse, recentHintKeys } from './engine/icon-selector.js'
+import { iconSlot } from './engine/icon-index.js'
+import {
+    DIFFICULTY_CONFIG, planIconHints, formatIconHintMessage,
+} from './engine/icon-hint-planner.js'
+import { drawIconRole } from './engine/icon-roster.js'
+
+/** 启用新算法的图标模式；#天赋猜角色 保持原样 */
+const V2_ICON_MODES = new Set(['constellation', 'food'])
 
 /**
  * 素材缺失时的统一引导文案。
@@ -98,7 +112,21 @@ async function startIconGameReserved(e, baseMode, difficulty, modeName, groupId)
         return false
     }
 
-    const name = randomItem(availableNames)
+    let name
+    if (V2_ICON_MODES.has(baseMode)) {
+        const drawn = drawIconRole({
+            availableNames,
+            bagState: loadIconBag(baseMode),
+            recentlyUsed,
+            now,
+            cooldownMs: COOLDOWN_MS,
+        })
+        if (drawn) {
+            name = drawn.name
+            saveIconBag(baseMode, drawn.bagState)
+        }
+    }
+    if (!name) name = randomItem(availableNames)
     return withRoleReservation(name, commitRole => startIconGameForRole(
         e, baseMode, difficulty, modeName, groupId, name, mode, initialHintCount, commitRole
     ))
@@ -116,25 +144,65 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
         return false
     }
 
-    const iconPath = getFixedIconPath(mode, name)
+    const isV2 = V2_ICON_MODES.has(baseMode)
+    let iconPath = null
+    let iconFile = null
+    let iconHash = null
+    let iconCollision = false
+    let history = null
+    let hintPool
+    let hintIndex
+    let hintPlan = null
+    let hintCursor = 0
+
+    if (isV2) {
+        history = loadIconHistory()
+        const picked = selectIcon({
+            role: name,
+            baseMode,
+            difficulty,
+            candidates: getIconCandidates(name, baseMode),
+            hashIndex: getIconHashIndex(),
+            history,
+        })
+        iconPath = picked?.path || getFixedIconPath(mode, name)
+        iconFile = picked?.file || null
+        iconHash = picked?.hash || null
+        iconCollision = !!picked?.collision
+
+        const cfg = DIFFICULTY_CONFIG[difficulty] || DIFFICULTY_CONFIG['普通']
+        hintPlan = planIconHints({
+            baseMode,
+            extra,
+            iconFile,
+            difficulty,
+            context: getHintContext(),
+            recentKeys: recentHintKeys(history, baseMode, name),
+        })
+        hintCursor = Math.min(cfg.initialHints, hintPlan.length)
+        hintPool = hintPlan
+        hintIndex = hintCursor - 1
+    } else {
+        iconPath = getFixedIconPath(mode, name)
+        const hintPoolLegacy = [
+            { key: 'star', label: '稀有度', value: extra.star === 5 ? '五星 ★★★★★' : '四星 ★★★★' },
+            { key: 'element', label: '元素属性', value: extra.element },
+            { key: 'weapon', label: '武器类型', value: extra.weapon },
+            { key: 'region', label: '所属地区', value: extra.region },
+            { key: 'allegiance', label: '所属', value: extra.allegiance },
+            { key: 'astro', label: '命之座', value: extra.astro },
+            { key: 'title', label: '称号', value: extra.title },
+            { key: 'birth', label: '生日', value: extra.birth },
+        ].filter(h => h.value !== null && h.value !== undefined && h.value !== '')
+        const shuffledPool = shuffleArray([...hintPoolLegacy])
+        hintPool = shuffledPool
+        hintIndex = Math.min(initialHintCount, shuffledPool.length) - 1
+    }
+
     if (!iconPath) {
         await e.reply(`未找到 ${name} 的${modeName}图片文件`)
         return false
     }
-
-    const hintPool = [
-        { key: 'star', label: '稀有度', value: extra.star === 5 ? '五星 ★★★★★' : '四星 ★★★★' },
-        { key: 'element', label: '元素属性', value: extra.element },
-        { key: 'weapon', label: '武器类型', value: extra.weapon },
-        { key: 'region', label: '所属地区', value: extra.region },
-        { key: 'allegiance', label: '所属', value: extra.allegiance },
-        { key: 'astro', label: '命之座', value: extra.astro },
-        { key: 'title', label: '称号', value: extra.title },
-        { key: 'birth', label: '生日', value: extra.birth },
-    ].filter(h => h.value !== null && h.value !== undefined && h.value !== '')
-
-    const shuffledPool = shuffleArray([...hintPool])
-    const initialIndex = Math.min(initialHintCount, shuffledPool.length) - 1
 
     const game = {
         mode,
@@ -143,9 +211,17 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
         startedAt: Date.now(),
         groupId,
         extra,
-        hintIndex: initialIndex,
-        hintPool: shuffledPool,
+        hintIndex,
+        hintPool,
         isIconMode: true,
+        ...(isV2 ? {
+            iconBaseMode: baseMode,
+            iconFile,
+            iconHash,
+            iconCollision,
+            hintPlan,
+            hintCursor,
+        } : {}),
     }
 
     try {
@@ -159,6 +235,14 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
             await replyOrThrow(e, segment.image(buffer))
         }
         commitRole()
+        if (isV2 && iconFile) {
+            saveIconHistory(recordIconUse(history, {
+                baseMode,
+                role: name,
+                file: iconFile,
+                hintKeys: hintPlan.slice(0, hintCursor).map(h => h.key),
+            }))
+        }
         const diffName = difficulty === '普通' ? '' : difficulty
         logger?.info(`[猜角色] 群${groupId} 开始${modeName}猜角色${diffName}，角色: ${name}，初始提示: ${initialHintCount}条`)
     } catch (err) {
@@ -176,8 +260,6 @@ export function buildHintMessage(game) {
     if (!game || !game.hintPool) {
         return ['游戏状态异常，请重新开始']
     }
-    const revealedCount = Math.min(game.hintIndex + 1, game.hintPool.length)
-    const revealedHints = game.hintPool.slice(0, revealedCount)
 
     let modeName = ''
     if (game.mode.startsWith('constellation')) modeName = '命座'
@@ -185,6 +267,16 @@ export function buildHintMessage(game) {
     else if (game.mode.startsWith('food')) modeName = '料理'
     else modeName = '猜角色'
 
+    if (game.iconBaseMode && game.hintPlan) {
+        return formatIconHintMessage({
+            plan: game.hintPlan,
+            cursor: game.hintCursor ?? 0,
+            modeName,
+        })
+    }
+
+    const revealedCount = Math.min(game.hintIndex + 1, game.hintPool.length)
+    const revealedHints = game.hintPool.slice(0, revealedCount)
     const msgParts = [`【${modeName}猜角色】\n`]
     for (const h of revealedHints) {
         msgParts.push(`${h.label}：${h.value}\n`)
@@ -196,4 +288,20 @@ export function buildHintMessage(game) {
         msgParts.push('\n所有提示已给出，请作答！')
     }
     return msgParts
+}
+
+/** 图标模式揭晓文案：带主题名与素材撞车说明 */
+export function formatIconAnswer(game, prefix = '答案是：') {
+    const name = game?.name || ''
+    const extra = game?.extra || {}
+    const base = game?.iconBaseMode
+    let theme = ''
+    if (base === 'food' && extra.specialDish) {
+        theme = `｜特色料理：${extra.specialDish}`
+    } else if (base === 'constellation' && extra.astro) {
+        const slot = iconSlot(game.iconFile)
+        theme = `｜命之座：${extra.astro}${slot ? `（第 ${slot} 命）` : ''}`
+    }
+    const collision = game?.iconCollision ? '\n（该图标同时对应多个角色，属于素材重复）' : ''
+    return `${prefix}${name}${theme}${collision}`
 }

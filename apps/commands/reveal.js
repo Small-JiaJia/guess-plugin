@@ -1,7 +1,8 @@
 import { games, puzzleGames, cleanTimeout, cleanPuzzleGame, getBirthdayMessage } from '../core.js'
-import { renderReveal, renderPuzzleReveal } from '../image.js'
+import { generateCrop, renderReveal, renderPuzzleReveal } from '../image.js'
 import { renderPixelReveal } from '../pixel.js'
 import { renderShadowImage } from '../shadow.js'
+import { formatIconAnswer } from '../icon.js'
 
 // ---------- 看答案 ----------
 export async function reveal(e) {
@@ -58,7 +59,15 @@ export async function reveal(e) {
 
     // 图标模式
     if (game.isIconMode && !game.shadowMode) {
-        await e.reply(`答案是：${game.name}`)
+        const parts = [formatIconAnswer(game)]
+        if (game.iconBaseMode) {
+            try {
+                parts.push(segment.image(await generateCrop(game)))
+            } catch (err) {
+                logger?.error('[图标猜角色] 生成揭晓图失败', err)
+            }
+        }
+        await e.reply(parts)
         games.delete(groupId)
         return true
     }

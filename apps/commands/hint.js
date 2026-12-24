@@ -256,6 +256,28 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
 
     // 图标模式
     if (game.isIconMode) {
+        if (game.iconBaseMode && game.hintPlan) {
+            const cursor = game.hintCursor ?? 0
+            if (cursor >= game.hintPlan.length) {
+                await e.reply('所有提示已给出，请作答或发送 #看答案')
+                return true
+            }
+            const nextCursor = cursor + 1
+            const nextGame = { ...game, hintCursor: nextCursor }
+            const msgParts = buildHintMessage(nextGame)
+            try {
+                const buffer = await generateCrop(nextGame)
+                if (!isCurrentGame()) return false
+                await replyOrThrow(e, [...msgParts, segment.image(buffer)])
+                if (!isCurrentGame()) return false
+                game.hintCursor = nextCursor
+                game.hintIndex = nextCursor - 1
+            } catch (err) {
+                logger?.error('[猜角色] 提示失败', err)
+                await e.reply(`提示失败：${err.message}`)
+            }
+            return true
+        }
         if (!game.hintPool) game.hintPool = []
         if (game.hintIndex === undefined) game.hintIndex = -1
 
