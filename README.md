@@ -134,13 +134,14 @@ git clone --depth=1 https://github.com/yoimiya-kokomi/miao-plugin.git plugins/mi
 
 剪影玩法需要的图片随插件提供，无需额外下载：
 
-| 素材 | 数量 |
-|---|---|
-| 侧脸头像 `portrait*.png` | 139 |
-| 角色介绍图 `Introduction.png` | 119 |
-| 活动插画 `Activityillustration*.png` | 98 |
+| 素材 | 数量 | 说明 |
+|---|---:|---|
+| 侧脸头像 `portrait.png` | 121 | 全身透明 |
+| 官方皮肤图 `portrait2.png` | 21 | 已去底去“AI生成”水印，透明 RGBA |
+| 角色介绍图 `Introduction.png` | 123 | 纵向全身透明 |
+| 活动插画 `Activityillustration*.png` | 98 | 含 11 张已修复透明通道的 RGBA |
 
-剪影玩法用这些图生成轮廓，因此**不依赖 miao-plugin，也无需下载**。
+合计 363 张图源，覆盖 127 个角色。剪影玩法用这些图生成轮廓，因此**不依赖 miao-plugin，也无需下载**；`#提示` 采用排名渗墨显影，保留皮影戏褐色历史感。
 
 ---
 

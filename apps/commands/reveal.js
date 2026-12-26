@@ -94,9 +94,17 @@ export async function reveal(e) {
             const data = game.shadowData
             const gridSize = game.shadowGridSize
             if (data && gridSize) {
-                // 全部格子标记为已揭示，得到"完全揭开"的剪影图
-                const allRevealed = new Array(gridSize * gridSize).fill(true)
-                revealBuffer = await renderShadowImage(data, { gridSize, cellRevealed: allRevealed })
+                if (game.shadowInkPlan) {
+                    revealBuffer = await renderShadowImage(data, {
+                        gridSize,
+                        inkPlan: game.shadowInkPlan,
+                        inkRound: 5,
+                    })
+                } else {
+                    // 旧状态兼容：全部格子标记为已揭示
+                    const allRevealed = new Array(gridSize * gridSize).fill(true)
+                    revealBuffer = await renderShadowImage(data, { gridSize, cellRevealed: allRevealed })
+                }
             }
         } catch (err) {
             logger?.error('[剪影猜角色] 生成全揭示图失败', err)

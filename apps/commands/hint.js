@@ -3,7 +3,7 @@ import { generateCrop, enlargeCrop, renderPuzzleState, SMART_CROP_MODES, smartHi
 import { pickRevealFragment, placeRevealedFragment } from '../engine/image-puzzle.js'
 import { buildHintMessage } from '../icon.js'
 import { handlePixelHint } from '../pixel.js'
-import { computeInnerCells, countAllInnerCells, renderShadowImage } from '../shadow.js'
+import { computeInnerCells, countAllInnerCells, renderShadowImage, getInkCellStrengths } from '../shadow.js'
 import { reveal } from './reveal.js'
 
 const hintQueues = new Map()
@@ -184,6 +184,42 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
 
         if (!data || !cellRevealed) {
             await e.reply('游戏状态异常，请重新开始')
+            return true
+        }
+
+        // ★ 排名渗墨显影：按内格数量推进，连续显影，保持皮影戏褐色质感
+        if (game.shadowInkPlan) {
+            const plan = game.shadowInkPlan
+            const round = Math.min(5, (game.shadowInkRound || 0) + 1)
+            const strengths = getInkCellStrengths(plan, round)
+            const revealed = cellRevealed.map((wasRevealed, idx) =>
+                wasRevealed || (plan.rankOfCell[idx] >= 0 && strengths[idx] >= 0.5)
+            )
+            let buffer
+            try {
+                buffer = await renderShadowImage(data, {
+                    gridSize,
+                    inkPlan: plan,
+                    inkRound: round,
+                    cellRevealed: revealed,
+                })
+            } catch (err) {
+                logger?.error('[剪影猜角色] 渲染失败', err)
+                await e.reply(`渲染失败：${err.message}`)
+                return true
+            }
+            const names = ['淡墨', '微显', '渐明', '近全', '全显']
+            try {
+                if (!isCurrentGame()) return false
+                await replyOrThrow(e, [segment.image(buffer), `\n\n📖 第 ${round}/5 次显影 · ${names[round - 1]}`])
+                if (!isCurrentGame()) return false
+                game.shadowInkRound = round
+                game.shadowCellRevealed = revealed
+                game.shadowBuffer = buffer
+            } catch (err) {
+                logger?.error('[剪影猜角色] 发送失败', err)
+                await e.reply(`发送失败：${err.message}`)
+            }
             return true
         }
 

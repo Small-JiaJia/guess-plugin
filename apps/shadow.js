@@ -16,18 +16,22 @@ import { diagnoseMissingAssets } from './install.js'
 import {
     GRID_SIZE,
     checkShadowImageExists,
-    getRandomShadowImagePath,
+    getRandomShadowSource,
+    getShadowSourceCandidates,
     prepareShadowData,
     renderShadowImage,
     computeInnerCells,
-    countAllInnerCells
+    countAllInnerCells,
+    buildShadowInkPlan
 } from './engine/shadow-engine.js'
 
 export {
     prepareShadowData,
     computeInnerCells,
     countAllInnerCells,
-    renderShadowImage
+    renderShadowImage,
+    buildShadowInkPlan,
+    getInkCellStrengths
 } from './engine/shadow-engine.js'
 
 export async function startShadowGame(e) {
@@ -78,27 +82,36 @@ async function startShadowGameForRole(e, groupId, name, commitRole) {
         return false
     }
 
-    const imgPath = getRandomShadowImagePath(name)
-    if (!imgPath) {
+    // 按家族权重抽源，单张失败时在同角色内换源，不直接报错
+    const maxAttempts = Math.min(6, Math.max(1, getShadowSourceCandidates(name).length))
+    const tried = new Set()
+    let imgPath = null
+    let data = null
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const picked = getRandomShadowSource(name)
+        if (!picked || tried.has(picked.path)) continue
+        tried.add(picked.path)
+        try {
+            data = await prepareShadowData(picked.path)
+            imgPath = picked.path
+            break
+        } catch (err) {
+            logger?.warn?.(`[剪影猜角色] 跳过无效图源 ${path.basename(picked.path)}：${err.message}`)
+        }
+    }
+    if (!data || !imgPath) {
         await e.reply(await diagnoseMissingAssets('剪影玩法'))
         return false
     }
 
-    let data
-    try {
-        data = await prepareShadowData(imgPath)
-    } catch (err) {
-        logger?.error('[剪影猜角色] 预计算失败', err)
-        await e.reply(`生成剪影失败：${err.message}`)
-        return false
-    }
-
+    const inkSeed = ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0
+    const inkPlan = buildShadowInkPlan(data, inkSeed)
     const cellRevealed = new Array(GRID_SIZE * GRID_SIZE).fill(false)
-    const totalInner = countAllInnerCells(data, GRID_SIZE)
+    const totalInner = inkPlan.total
 
     let buffer
     try {
-        buffer = await renderShadowImage(data, { gridSize: GRID_SIZE, cellRevealed })
+        buffer = await renderShadowImage(data, { gridSize: GRID_SIZE, inkPlan, inkRound: 0, cellRevealed })
     } catch (err) {
         logger?.error('[剪影猜角色] 生成剪影失败', err)
         await e.reply(`生成剪影失败：${err.message}`)
@@ -119,6 +132,8 @@ async function startShadowGameForRole(e, groupId, name, commitRole) {
         shadowGridSize: GRID_SIZE,
         shadowCellRevealed: cellRevealed,
         shadowTotalInner: totalInner,
+        shadowInkPlan: inkPlan,
+        shadowInkRound: 0,
     }
 
     const msg = '【剪影猜角色】\n请根据剪影猜角色\n\n发送 #提示 逐步揭示剪影内部，直接发送角色名作答'
