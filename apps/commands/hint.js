@@ -343,6 +343,12 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         return true
     }
 
+    // 芙一把（千星奇域单人模式不提供提示）
+    if (game.isIntelMode) {
+        await e.reply('芙一把模式不支持提示，请直接发送角色名作答')
+        return true
+    }
+
     // ★ 6 条指令：同心放大（初始块固定在画面同一位置，越放越大）
     if (SMART_CROP_MODES.has(game.mode)) {
         const nextGame = { ...game, shownBounds: [...(game.shownBounds || [])] }

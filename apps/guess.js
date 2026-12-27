@@ -14,6 +14,7 @@ import * as pixel from './pixel.js'
 import * as language from './language.js'
 import * as shadow from './shadow.js'
 import * as install from './install.js'
+import * as intel from './intel.js'
 import { loadRoleData, loadBirthdayMessages } from './core.js'
 
 export default class Guess extends plugin {
@@ -22,7 +23,9 @@ export default class Guess extends plugin {
             name: '猜角色',
             dsc: '猜原神角色 (头像/侧脸/全身/名片/命座/天赋/料理/生日贺图/碎碎冰猜立绘/角色)',
             event: 'message',
-            priority: 1000,
+            // 比图鉴插件（默认 -100）更优先：开局作答时先由这里接住消息；
+            // 没开局时下面的作答规则会返回 false，消息照常交给其它插件
+            priority: -200,
             rule: [
                 { reg: '^(#猜角色帮助|#帮助)$', fnc: 'help' },
                 // 资源安装：启动时不下载任何素材，由用户主动触发
@@ -38,6 +41,7 @@ export default class Guess extends plugin {
                 { reg: '^#像素猜角色$', fnc: 'startPixelGame' },
                 { reg: '^#多语言猜角色$', fnc: 'startLanguageGame' },
                 { reg: '^#剪影猜角色$', fnc: 'startShadowGame' },
+                { reg: '^#芙一把$', fnc: 'startIntelGame' },
                 { reg: '^#猜(头像(?:侧脸)?|角色(?:困难|地狱|小名片|名片)?|立绘)$', fnc: 'guessCommand' },
                 { reg: '^#提示$', fnc: 'hint' },
                 { reg: '^#看答案$', fnc: 'reveal' },
@@ -82,6 +86,7 @@ export default class Guess extends plugin {
         this.startPuzzle = puzzle.startPuzzle
         this.startPixelGame = pixel.startPixelGame
         this.startShadowGame = shadow.startShadowGame
+        this.startIntelGame = intel.startIntelGame
     }
 
     async loadData() {

@@ -14,6 +14,7 @@
 //   name        <- name
 //   title       <- title
 //   star        <- rarity
+//   gender      <- gender（"男" / "女"）
 //   elem        <- elementType（转小写短名，如 hydro）
 //   weapon      <- weaponType（转小写短名，如 catalyst）
 //   allegiance  <- affiliation
@@ -21,7 +22,8 @@
 //   astro       <- constellation
 //   desc        <- description
 //   cncv/jpcv   <- cv.chinese / cv.japanese
-//   ver         <- version
+//   ver         <- version（数字，兼容既有玩法）
+//   version     <- version（原始 "X.Y" 字符串，供 #芙一把 显示）
 // ============================================================
 
 import fs from 'fs'
@@ -108,6 +110,7 @@ export function toDataJsonShape(character) {
         abbr: character.name,
         title: character.title || null,
         star: character.rarity ?? null,
+        gender: character.gender || null,
         elem: ELEMENT_SHORT[character.elementType] || null,
         weapon: WEAPON_SHORT[character.weaponType] || null,
         allegiance: character.affiliation || null,
@@ -118,6 +121,7 @@ export function toDataJsonShape(character) {
         jpcv: cv.japanese || null,
         region: character.region || null,
         ver: character.version ? Number.parseFloat(character.version) || null : null,
+        version: character.version || null,
     }
 
     // 去掉空值与占位符，避免用无效值覆盖本地已有数据
@@ -178,8 +182,8 @@ function writeDataFile(data) {
         // 只持久化基础字段，避免把庞大的天赋数据写进 JSON
         const slim = {}
         for (const [name, info] of Object.entries(data)) {
-            const { id, name: _n, abbr, title, star, elem, weapon, allegiance, birth, astro, desc, cncv, jpcv, region, ver } = info
-            slim[name] = { id, abbr, title, star, elem, weapon, allegiance, birth, astro, desc, cncv, jpcv, region, ver }
+            const { id, name: _n, abbr, title, star, gender, elem, weapon, allegiance, birth, astro, desc, cncv, jpcv, region, ver, version } = info
+            slim[name] = { id, abbr, title, star, gender, elem, weapon, allegiance, birth, astro, desc, cncv, jpcv, region, ver, version }
             for (const key of Object.keys(slim[name])) {
                 if (slim[name][key] === undefined) delete slim[name][key]
             }

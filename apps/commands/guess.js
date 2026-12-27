@@ -6,6 +6,7 @@ import { getHintContext } from '../data/icon-state.js'
 import { formatIconAnswer } from '../icon.js'
 import { renderPixelReveal } from '../pixel.js'
 import { renderShadowImage } from '../shadow.js'
+import { handleIntelGuess } from '../intel.js'
 
 // ---------- 作答处理（guess） ----------
 export async function guess(e) {
@@ -124,6 +125,11 @@ export async function guess(e) {
     if (!e.msg || typeof e.msg !== 'string') return false
     const input = e.msg.trim()
     if (input.startsWith('#')) return false
+
+    // #芙一把：情报猜角色，独立作答流程
+    if (game.isIntelMode) {
+        return handleIntelGuess(e, game)
+    }
 
     // 语言模式：只处理 A-F 字母作答
     if (game.isLanguageMode) {

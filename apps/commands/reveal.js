@@ -2,6 +2,7 @@ import { games, puzzleGames, cleanTimeout, cleanPuzzleGame, getBirthdayMessage }
 import { generateCrop, renderReveal, renderPuzzleReveal } from '../image.js'
 import { renderPixelReveal } from '../pixel.js'
 import { renderShadowImage } from '../shadow.js'
+import { sendIntelReveal } from '../intel.js'
 import { formatIconAnswer } from '../icon.js'
 
 // ---------- 看答案 ----------
@@ -121,6 +122,11 @@ export async function reveal(e) {
         await e.reply(`答案是：${game.name}`)
         games.delete(groupId)
         return true
+    }
+
+    // 芙一把
+    if (game.isIntelMode) {
+        return sendIntelReveal(e, game)
     }
 
     // 普通模式

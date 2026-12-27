@@ -101,7 +101,7 @@ export function cleanPuzzleGame(groupId) {
 
 export function cleanTimeout(groupId) {
     const game = games.get(groupId)
-    if (game && Date.now() - game.startedAt > GAME_TIMEOUT) {
+    if (game && Date.now() - game.startedAt > (game.timeoutMs ?? GAME_TIMEOUT)) {
         cleanPuzzleGame(groupId)
         return true
     }
