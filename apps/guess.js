@@ -27,7 +27,7 @@ export default class Guess extends plugin {
             // 没开局时下面的作答规则会返回 false，消息照常交给其它插件
             priority: -200,
             rule: [
-                { reg: '^(#猜角色帮助|#帮助)$', fnc: 'help' },
+                { reg: '^#猜角色帮助$', fnc: 'help' },
                 // 资源安装：启动时不下载任何素材，由用户主动触发
                 // 状态查询不限制权限，安装本身仅限主人（在 install.js 内校验）
                 { reg: '^#查看素材状态$', fnc: 'showAssetStatus' },
