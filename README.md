@@ -138,7 +138,7 @@ git clone --depth=1 https://github.com/yoimiya-kokomi/miao-plugin.git plugins/mi
 | 素材 | 数量 | 说明 |
 |---|---:|---|
 | 侧脸头像 `portrait.png` | 122 | 全身透明 |
-| 官方皮肤图 `portrait2.png` | 22 | 已去底去“AI生成”水印，透明 RGBA |
+| 官方皮肤图 `portrait2.png` | 22 | 透明 RGBA |
 | 角色介绍图 `Introduction.png` | 124 | 纵向全身透明 |
 | 活动插画 `Activityillustration*.png` | 用户自备 | 自己放进去的透明 RGBA 插画，不随仓库提交 |
 
