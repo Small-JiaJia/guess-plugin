@@ -139,10 +139,41 @@ git clone --depth=1 https://github.com/yoimiya-kokomi/miao-plugin.git plugins/mi
 |---|---:|---|
 | 侧脸头像 `portrait.png` | 121 | 全身透明 |
 | 官方皮肤图 `portrait2.png` | 21 | 已去底去“AI生成”水印，透明 RGBA |
-| 角色介绍图 `Introduction.png` | 123 | 纵向全身透明 |
-| 活动插画 `Activityillustration*.png` | 98 | 含 11 张已修复透明通道的 RGBA |
+| 角色介绍图 `Introduction.png` | 124 | 纵向全身透明 |
+| 活动插画 `Activityillustration*.png` | 用户自备 | 自己放进去的透明 RGBA 插画，不随仓库提交 |
 
-合计 363 张图源，覆盖 127 个角色。剪影玩法用这些图生成轮廓，因此**不依赖 miao-plugin，也无需下载**；`#提示` 采用排名渗墨显影，保留皮影戏褐色历史感。
+剪影玩法用这些图生成轮廓，因此**不依赖 miao-plugin，也无需下载**；`#提示` 采用排名渗墨显影，保留皮影戏褐色历史感。
+
+> 候选池会排除没有可用图源的**奇偶·男性、奇偶·女性**。开关关闭时可出题角色为 **124 个**；打开后空、荧也能出题，共 **126 个**。
+
+### 剪影自定义插画图源开关（`Activityillustration*.png`）
+
+剪影默认只用官方立绘出题。如果你想把自己放进去的活动插画也用上，打开这个开关即可。
+
+#### 怎么开启
+
+在 `config/config.yaml` 中把 `shadow.activityEnabled` 改成 `true`：
+
+```yaml
+shadow:
+  activityEnabled: true
+```
+
+保存即生效，不用重启。`config/default.yaml` 只是默认值参考，不要直接改它。
+
+#### 开了之后，哪些插画会被用到
+
+开关只是总闸。一张自定义插画想真正进入题目，还要满足三个条件：
+
+- **放对位置**：图片放在 `resources/genshin/character/<角色>/imgs/` 下，文件名是 `Activityillustration.png`、`Activityillustration2.png`……（角色目录名要和游戏里的角色名一致）。
+- **是真透明图**：必须是带干净透明通道的 PNG，不能是把白底抠掉做出来的“假透明”。
+- **轮廓能通过检查**：透明区域占画面的 5%–98.5%、不透明区域占 1.5%–95%、四条边几乎全透明（平均不透明度低于 160/255）。
+
+不满足条件的图会被悄悄跳过，不会报错。如果一个角色只有这类图且都没通过检查，该角色就不会出现在剪影题目里。
+
+#### 关掉或保持默认
+
+剪影只用 `portrait.png`、`Introduction.png`、`portrait2.png` 三类图源，其他玩法不受影响。此时可出题角色为 124 个；开启后空、荧也能出题，共 126 个（奇偶·男性、奇偶·女性始终排除）。
 
 ---
 

@@ -82,13 +82,13 @@ async function startShadowGameForRole(e, groupId, name, commitRole) {
         return false
     }
 
-    // 按家族权重抽源，单张失败时在同角色内换源，不直接报错
-    const maxAttempts = Math.min(6, Math.max(1, getShadowSourceCandidates(name).length))
+    // 按家族权重抽源，单张失败时在同角色内换源（不重复尝试同一路径），不直接报错
+    const candidates = getShadowSourceCandidates(name)
     const tried = new Set()
     let imgPath = null
     let data = null
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const picked = getRandomShadowSource(name)
+    for (let attempt = 0; attempt < candidates.length; attempt++) {
+        const picked = getRandomShadowSource(name, tried)
         if (!picked || tried.has(picked.path)) continue
         tried.add(picked.path)
         try {

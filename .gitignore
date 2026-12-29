@@ -1,11 +1,12 @@
 # ============================================================
 # guess-plugin / .gitignore
 #
-# 原则：只忽略「本机可再生的运行时产物」与「编辑器 / 系统垃圾」。
+# 原则：只忽略「本机可再生的运行时产物」「用户自备素材」与「编辑器 / 系统垃圾」。
 #       任何承载人工知识或无法重建的文件都必须提交，例如：
 #         data/roleId.js          —— 社区俗称，genshin-db 给不出，丢了不可恢复
-#         resources/ 下的图源     —— 剪影玩法专用的 portrait / Introduction / Activityillustration
+#         resources/ 下的图源     —— 剪影玩法专用的 portrait / Introduction
 #       所以不要照搬别的插件那样忽略整个 data/ 或 resources/。
+#       Activityillustration*.png 是用户自备的自定义插画，仅本机使用，不提交。
 # ============================================================
 
 # ---------- 运行时生成物 ----------
@@ -20,7 +21,7 @@ cache/
 #   food.webp           —— 特色料理图标，约 120 张 / 2 MB（yatta / enka）
 #
 # 与上面「要提交的图源」的区别：
-#   portrait / Introduction / Activityillustration 是剪影玩法必需的图源，
+#   portrait / Introduction 是剪影玩法必需的官方图源，
 #   没有下载渠道、丢了不可恢复，所以必须提交；
 #   而生日贺图与料理图标都能用安装指令完整重建，体积又大，不该进版本库。
 #
@@ -29,6 +30,12 @@ cache/
 #       需要先 git rm --cached 才会被忽略。
 resources/genshin/character/*/imgs/Birthday-*.webp
 resources/genshin/character/*/imgs/food.webp
+
+# ---------- 用户自备的自定义插画 ----------
+# Activityillustration*.png 是用户自己放进去的活动插画，属于本机素材，
+# 不随版本库分发；剪影玩法是否读取它由 config 的 shadow.activityEnabled 控制。
+# 已在库内跟踪的历史文件需执行 git rm --cached 取消跟踪（本地文件保留）。
+resources/genshin/character/*/imgs/Activityillustration*.png
 
 # ---------- 依赖 ----------
 node_modules/
@@ -113,6 +120,11 @@ tests/
 
 # ---------- 本地工作记录 ----------
 .workbuddy/
+
+# ---------- 用户自定义配置 ----------
+# 用户按需覆盖 config/default.yaml 的默认值（见 config/config.yaml）；
+# 属于本机自定义，不纳入版本库。
+config/config.yaml
 
 # ---------- 剪影素材离线修复/对比工作区 ----------
 # 32 张 RGBA 修复版已落盘到 resources/，原 RGB 备份、修复脚本、对比图与原型

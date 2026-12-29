@@ -9,8 +9,8 @@
 //
 // 实际现状（2026-12 清理后，务必按这个理解）：
 //   本地 icons/ 已全部删除（1168 个文件，全部与 miao 重复）。
-//   本地 imgs/ 只剩 357 个文件，且都是 miao 不提供的三类：
-//     portrait*.png / Introduction.png / Activityillustration*.png
+//   本地 imgs/ 只剩 265 个文件，且都是 miao 不提供的三类：
+//     portrait*.png / Introduction.png
 //   这三类**只有剪影玩法读取**，且是直接拼路径读的，不走本模块。
 //
 //   因此对本模块的主要使用者（头像/立绘/名片/命座/天赋）来说：

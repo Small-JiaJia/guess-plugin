@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import fs from 'fs'
 import path from 'path'
 import { CHARACTER_DIR as GENSHIN_CHARACTER_DIR } from '../shared/paths.js'
+import { isShadowActivityEnabled } from '../shared/settings.js'
 
 // ---------- 皮影戏视觉参数（历史感保持不变） ----------
 const BG_COLOR = { r: 235, g: 215, b: 180 }
@@ -23,6 +24,10 @@ const TRIM_PADDING_RATIO = 0.03
 
 export const GRID_SIZE = 12
 const CELL_FG_THRESHOLD = 0.10
+
+// 剪影候选池排除名单：奇偶角色没有任何本地图源，直接排除；
+// 空、荧不受此限制——开启 shadow.activityEnabled 且活动插画通过 alpha 质量门后会进入候选。
+const EXCLUDED_ROLES = new Set(['奇偶·男性', '奇偶·女性'])
 
 // ---------- 图源家族与权重 ----------
 const SOURCE_FAMILIES = [
@@ -99,13 +104,18 @@ async function hasUsableAlpha(filePath, meta) {
 // 返回该角色所有通过质量门的图源，按家族分组
 export function getShadowSourceCandidates(name) {
     if (!name || typeof name !== 'string') return []
+    if (EXCLUDED_ROLES.has(name)) return []
     const dir = path.join(GENSHIN_CHARACTER_DIR, name, 'imgs')
-    if (!fs.existsSync(dir)) return []
-
     let files = []
-    try { files = fs.readdirSync(dir) } catch { return [] }
+    if (fs.existsSync(dir)) {
+        try { files = fs.readdirSync(dir) } catch { files = [] }
+    }
     const result = []
+    // 用户开关（config/config.yaml → shadow.activityEnabled，默认 false）关闭时
+    // 剪影不读取 Activityillustration*.png，只用 portrait / Introduction / portrait2
+    const activityEnabled = isShadowActivityEnabled()
     for (const family of SOURCE_FAMILIES) {
+        if (family.key === 'activity' && !activityEnabled) continue
         const matched = family.files
             ? family.files.filter(f => files.includes(f))
             : files.filter(f => family.regex.test(f)).sort()
@@ -121,8 +131,9 @@ export function checkShadowImageExists(name) {
 }
 
 // 家族加权：先抽家族，再在家族内均匀选文件
-export function getRandomShadowSource(name) {
-    const candidates = getShadowSourceCandidates(name)
+export function getRandomShadowSource(name, exclude = null) {
+    let candidates = getShadowSourceCandidates(name)
+    if (exclude && exclude.size) candidates = candidates.filter(c => !exclude.has(c.path))
     if (!candidates.length) return null
     const byFamily = new Map()
     for (const c of candidates) {
