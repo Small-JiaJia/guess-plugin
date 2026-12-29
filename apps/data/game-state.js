@@ -2,10 +2,64 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { ROLE_COOLDOWN_FILE } from '../shared/paths.js'
 
-export const games = new Map()
-export const puzzleGames = new Map()
 export const GAME_TIMEOUT = 5 * 60 * 1000
 export const COOLDOWN_MS = 24 * 60 * 60 * 1000
+
+// ---------- 超时调度：按最近到期时间精确 setTimeout，不轮询 ----------
+let timeoutTimer = null
+let timeoutTimerAt = Infinity
+
+function nextTimeoutAt() {
+    let next = Infinity
+    for (const game of games.values()) {
+        if (!game) continue
+        const at = (game.startedAt || 0) + (game.timeoutMs ?? GAME_TIMEOUT)
+        if (at < next) next = at
+    }
+    for (const pState of puzzleGames.values()) {
+        if (!pState) continue
+        const at = (pState.startedAt || 0) + GAME_TIMEOUT
+        if (at < next) next = at
+    }
+    return next
+}
+
+function scheduleTimeoutCheck() {
+    const next = nextTimeoutAt()
+    if (timeoutTimer && next === timeoutTimerAt) return
+    if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null }
+    timeoutTimerAt = next
+    if (next === Infinity) return
+    const delay = Math.max(1, next - Date.now() + 30)   // 少量缓冲，确保跨过超时阈值
+    timeoutTimer = setTimeout(() => {
+        timeoutTimer = null
+        timeoutTimerAt = Infinity
+        const groupIds = new Set([...games.keys(), ...puzzleGames.keys()])
+        for (const groupId of groupIds) cleanTimeout(groupId)
+        scheduleTimeoutCheck()   // 若 startedAt 中途被游戏自身更新（如碎碎冰收尾），按新时间重排
+    }, delay)
+    timeoutTimer.unref?.()
+}
+
+class GameMap extends Map {
+    set(key, value) {
+        const result = super.set(key, value)
+        scheduleTimeoutCheck()
+        return result
+    }
+    delete(key) {
+        const result = super.delete(key)
+        scheduleTimeoutCheck()
+        return result
+    }
+    clear() {
+        super.clear()
+        scheduleTimeoutCheck()
+    }
+}
+
+export const games = new GameMap()
+export const puzzleGames = new GameMap()
 
 // ---------- 角色冷却池（落盘，重启不丢） ----------
 // 只存未过期的条目；过期条目在加载和写入时顺手清掉，文件不会无限增长。
@@ -103,20 +157,79 @@ export function cleanTimeout(groupId) {
     const game = games.get(groupId)
     if (game && Date.now() - game.startedAt > (game.timeoutMs ?? GAME_TIMEOUT)) {
         cleanPuzzleGame(groupId)
+        notifyTimeout(game)
         return true
     }
     if (puzzleGames.has(groupId)) {
         const pState = puzzleGames.get(groupId)
         if (Date.now() - pState.startedAt > GAME_TIMEOUT) {
+            const expired = { ...pState, mode: 'puzzle', timeoutMs: GAME_TIMEOUT }
             cleanPuzzleGame(groupId)
+            notifyTimeout(expired)
             return true
         }
     }
     return false
 }
 
-const gameCleanupTimer = setInterval(() => {
-    const groupIds = new Set([...games.keys(), ...puzzleGames.keys()])
-    for (const groupId of groupIds) cleanTimeout(groupId)
-}, Math.min(GAME_TIMEOUT, 60_000))
-gameCleanupTimer.unref?.()
+// ---------- 超时主动提示 ----------
+const TIMEOUT_MODE_LABELS = {
+    avatar: '猜头像',
+    avatar_side: '猜头像侧脸',
+    splash: '猜立绘',
+    hard: '猜角色·困难',
+    hell: '猜角色·地狱',
+    banner: '猜角色·小名片',
+    card: '猜角色·名片',
+    gacha: '猜角色',
+}
+
+function timeoutModeLabel(game) {
+    if (!game) return '猜角色'
+    if (game.shadowMode) return '剪影猜角色'
+    if (game.isIntelMode) return '芙一把'
+    if (game.isLanguageMode) return '多语言猜角色'
+    if (game.isPixelMode) return '像素猜角色'
+    if (game.mode === 'birthday') return '猜生日贺图'
+    if (game.mode === 'puzzle') return '碎碎冰'
+    if (game.isIconMode) {
+        const base = game.iconBaseMode || String(game.mode || '').split('_')[0]
+        const map = { constellation: '命座猜角色', food: '料理猜角色', talent: '天赋猜角色' }
+        return map[base] || '猜角色'
+    }
+    return TIMEOUT_MODE_LABELS[game.mode] || '猜角色'
+}
+
+/** 生成超时提示文案（纯函数，便于测试） */
+export function formatTimeoutMessage(game) {
+    const label = timeoutModeLabel(game)
+    const name = game?.name || '未知角色'
+    const answer = game?.mode === 'birthday' && game?.year
+        ? `${game.year}年 『${name}』 生日贺图`
+        : name
+    return `⏰ 【${label}】时间到！\n本局答案是：${answer}\n游戏已自动结束，发送开始指令可再来一局`
+}
+
+/** 主动向群发送超时提示（定时器无事件对象，用云崽全局 Bot） */
+function notifyTimeout(game) {
+    try {
+        if (!game || !game.groupId) return
+        const bot = globalThis.Bot
+        if (!bot) return
+        const client = typeof bot.pickGroup === 'function' ? bot : bot[bot.uin]
+        const group = client?.pickGroup?.(game.groupId)
+        if (!group?.sendMsg) return
+        const msg = formatTimeoutMessage(game)
+        Promise.resolve(group.sendMsg(msg))
+            .then(() => {
+                globalThis.logger?.info?.(`[猜角色] 群${game.groupId} 游戏超时，已发送提示：${game.name || ''}`)
+            })
+            .catch(err => {
+                globalThis.logger?.warn?.(`[猜角色] 超时提示发送失败：${err?.message || err}`)
+            })
+    } catch (err) {
+        globalThis.logger?.warn?.(`[猜角色] 超时提示发送失败：${err?.message || err}`)
+    }
+}
+
+// 定时器由上面的 scheduleTimeoutCheck() 按游戏到期时间按需挂载，不再固定轮询。

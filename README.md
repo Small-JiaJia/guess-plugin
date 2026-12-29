@@ -1,6 +1,6 @@
 # guess-plugin
 
-面向 [Miao-Yunzai](https://github.com/yoimiya-kokomi/Miao-Yunzai) 的猜角色插件，包含 20 余种猜图玩法。
+面向 [Miao-Yunzai](https://github.com/yoimiya-kokomi/Miao-Yunzai) 的猜角色插件，涵盖头像、立绘、名片、命座、天赋、料理、生日贺图、像素、剪影、多语言、碎碎冰拼图及芙一把情报推理等 14 种玩法（24 条开始指令）。
 
 > 本项目后续由 AI 辅助编写，不保证兼容所有 Yunzai 分支。遇到问题请带上日志自行排查。
 
@@ -137,8 +137,8 @@ git clone --depth=1 https://github.com/yoimiya-kokomi/miao-plugin.git plugins/mi
 
 | 素材 | 数量 | 说明 |
 |---|---:|---|
-| 侧脸头像 `portrait.png` | 121 | 全身透明 |
-| 官方皮肤图 `portrait2.png` | 21 | 已去底去“AI生成”水印，透明 RGBA |
+| 侧脸头像 `portrait.png` | 122 | 全身透明 |
+| 官方皮肤图 `portrait2.png` | 22 | 已去底去“AI生成”水印，透明 RGBA |
 | 角色介绍图 `Introduction.png` | 124 | 纵向全身透明 |
 | 活动插画 `Activityillustration*.png` | 用户自备 | 自己放进去的透明 RGBA 插画，不随仓库提交 |
 
