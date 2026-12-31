@@ -87,12 +87,13 @@ export async function loadRoleData() {
 }
 
 export async function loadBirthdayMessages() {
-    if (birthdayMessages) return birthdayMessages
     if (!msgLoading) {
         msgLoading = Promise.resolve()
             .then(() => {
                 // 运行时数据源：自动更新后无需重启即可读到新贺语
-                birthdayMessages = getBirthdayMessages()
+                const latest = getBirthdayMessages()
+                if (latest === birthdayMessages) return latest
+                birthdayMessages = latest
                 const count = Object.keys(birthdayMessages).length
                 logger?.info(`[猜角色] 加载了 ${count} 个角色的生日贺语`)
                 return birthdayMessages
@@ -164,7 +165,7 @@ function formatBirth(birth) {
 }
 
 export function getBirthdayMessage(name, year) {
-    if (!birthdayMessages) return null
+    birthdayMessages = getBirthdayMessages()
     const msgs = birthdayMessages[name] || {}
     if (msgs[year]) return msgs[year]
     const years = Object.keys(msgs).map(Number).sort((a, b) => b - a)

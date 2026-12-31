@@ -76,7 +76,7 @@ function firstExisting(candidates) {
  * 解析角色素材文件。
  *
  * @param {string} name 角色名
- * @param {...string} segments 相对角色目录的路径片段，如 'imgs', 'food.webp'
+ * @param {...string} segments 相对角色目录的路径片段，如 'imgs', 'face.webp'
  * @returns {string|null} 绝对路径，找不到返回 null
  *
  * @example

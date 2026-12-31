@@ -15,7 +15,7 @@ import path from 'path'
 import genshindb from 'genshin-db'
 import { createFingerprintStore } from '../shared/fingerprint.js'
 import {
-    CHARACTER_DIR,
+    CHARACTER_DIR, foodImagePath,
     FOOD_DATA_FILE as DATA_JSON,
     FOOD_DATA_MIRROR as DATA_JS,
     FOOD_FINGERPRINT_FILE as FINGERPRINT_FILE,
@@ -305,7 +305,7 @@ const fingerprints = createFingerprintStore(FINGERPRINT_FILE)
  * 命中指纹且 md5 一致 => 文件完好，无需任何网络请求。
  */
 async function iconIsValid(role, iconName) {
-    const filePath = path.join(CHARACTER_DIR, role, 'imgs', 'food.webp')
+    const filePath = foodImagePath(role)
     const record = fingerprints.get(role)
 
     // 图标源发生变化（例如角色换了特色料理）时必须重新下载，
@@ -391,8 +391,8 @@ async function saveIcon(role, iconName, knownEtag = null) {
     const fetched = await fetchIconBuffer(iconName, knownEtag)
     if (!fetched) return { ok: false }
 
-    const imgsDir = path.join(CHARACTER_DIR, role, 'imgs')
-    const target = path.join(imgsDir, 'food.webp')
+    const target = foodImagePath(role)
+    const imgsDir = path.dirname(target)
 
     // 304：远端未变，仅登记当前文件的指纹（保留已有 icon 标记）
     if (fetched.notModified) {
@@ -519,7 +519,7 @@ export async function buildLocalFingerprints() {
         if (!info.specialDish || !info.icon) continue
         if (!hasCharacterDir(role)) continue
 
-        const filePath = path.join(CHARACTER_DIR, role, 'imgs', 'food.webp')
+        const filePath = foodImagePath(role)
         if (!fs.existsSync(filePath)) continue
 
         scanned++

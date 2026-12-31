@@ -178,14 +178,17 @@ async function fetchJson(url) {
  * 在官方公告区里找今天的生日帖。
  * 只翻有限页数，且只认官方账号发布的、标题形如「XX生日快乐」的帖子。
  */
-export async function findBirthdayPost(roleName, date = new Date()) {
+export async function findBirthdayPost(roleName, date = new Date(), onFailure = () => {}) {
     let lastId = null
 
     for (let page = 0; page < PAGE_LIMIT; page++) {
-        if (apiThrottle.breakerOpen()) return null
         const url = `${API_BASE}/getForumPostList?forum_id=${FORUM_ID}&page_size=${PAGE_SIZE}&type=2`
             + (lastId ? `&last_id=${lastId}` : '')
         const data = await fetchJson(url)
+        if (!Array.isArray(data?.list)) {
+            onFailure()
+            return null
+        }
         const list = data?.list || []
         if (!list.length) return null
 
@@ -312,7 +315,7 @@ export async function runMiyousheBirthdaySupplement(options = {}) {
     for (const { name } of roles) {
         const result = { role: name, message: false, image: false, found: false }
 
-        const post = await findBirthdayPost(name, date)
+        const post = await findBirthdayPost(name, date, () => { result.failed = true })
         if (!post) {
             result.found = false
             results.push(result)
@@ -322,6 +325,7 @@ export async function runMiyousheBirthdaySupplement(options = {}) {
         result.found = true
         const detail = await fetchPostDetail(post.postId)
         if (!detail) {
+            result.failed = true
             results.push(result)
             continue
         }
@@ -331,6 +335,7 @@ export async function runMiyousheBirthdaySupplement(options = {}) {
             const existing = getBirthdayMessageOf(name, year)
             if (existing !== detail.message) {
                 result.message = upsertBirthdayMessage(name, year, detail.message)
+                if (!result.message) result.failed = true
             }
         }
 
@@ -345,6 +350,7 @@ export async function runMiyousheBirthdaySupplement(options = {}) {
                 log.info(`[米游社补位] ${name}-${year} 贺图异常(${integrity.reason})，重新获取`)
             }
             const webp = await downloadImage(name, year, detail.image.url)
+            if (!webp) result.failed = true
             if (webp) {
                 result.image = true
                 // 登记内容指纹 + 米游社来源信息
@@ -360,7 +366,8 @@ export async function runMiyousheBirthdaySupplement(options = {}) {
     }
 
     fingerprints.save()
-    lastRunDate = today
+    const failed = results.filter(r => r.failed).length
+    if (!failed) lastRunDate = today
 
     const okCount = results.filter(r => r.message || r.image).length
     if (okCount) {
@@ -373,6 +380,7 @@ export async function runMiyousheBirthdaySupplement(options = {}) {
         roles: roles.map(r => r.name),
         results,
         updated: okCount,
+        failed,
     }
 }
 

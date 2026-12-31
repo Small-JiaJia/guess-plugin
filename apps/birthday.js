@@ -100,7 +100,7 @@ async function startBirthdayForRole(e, groupId, name, commitRole) {
 
     const imgInfo = getRandomBirthdayImage(name)
     if (!imgInfo) {
-        await e.reply(await diagnoseMissingAssets('生日贺图'))
+        await e.reply(notInstalledMessage('生日贺图'))
         return false
     }
 

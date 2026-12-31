@@ -10,7 +10,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import {
     ICON_HISTORY_FILE, ICON_BAG_FILE, ICON_INDEX_FILE,
-    CHARACTER_DIR,
+    CHARACTER_DIR, foodImagePath,
 } from '../shared/paths.js'
 import { MIAO_CHARACTER_DIR, listCharacterFiles } from '../shared/resource-resolver.js'
 import { getAllCharacterData } from './character-data.js'
@@ -20,7 +20,7 @@ import { buildIconHashIndex, buildValueCounts, iconSlot } from '../engine/icon-i
 import { buildHintContext } from '../engine/icon-hint-planner.js'
 
 const DAY = 24 * 60 * 60 * 1000
-const INDEX_VERSION = 2
+const INDEX_VERSION = 3
 const WEAPON_MAP = { sword: '单手剑', claymore: '双手剑', polearm: '长柄武器', bow: '弓', catalyst: '法器' }
 const ELEMENT_MAP = { pyro: '火', hydro: '水', anemo: '风', electro: '雷', geo: '岩', cryo: '冰', dendro: '草', none: '无' }
 
@@ -89,19 +89,24 @@ export function saveIconBag(baseMode, bagState) {
 let hashIndexCache = null
 let hashIndexStamp = 0
 
-/** 计算目录树内所有角色目录的 mtime 最大值，作为素材变更的廉价指纹 */
+/** 包含本地料理文件本身，安装或删除时角色目录的 mtime 未必会变。 */
 function assetsStamp() {
-    let max = 0
+    const stamp = crypto.createHash('md5')
     for (const root of [CHARACTER_DIR, MIAO_CHARACTER_DIR]) {
+        stamp.update(root)
         try {
             for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
                 if (!entry.isDirectory()) continue
                 const st = fs.statSync(path.join(root, entry.name))
-                if (st.mtimeMs > max) max = st.mtimeMs
+                stamp.update(`${entry.name}:${st.mtimeMs};`)
+                if (root === CHARACTER_DIR) {
+                    const food = fs.statSync(foodImagePath(entry.name), { throwIfNoEntry: false })
+                    if (food) stamp.update(`${food.size}:${food.mtimeMs};`)
+                }
             }
         } catch { /* 目录不存在时忽略 */ }
     }
-    return Math.floor(max)
+    return stamp.digest('hex')
 }
 
 function scanIconEntries() {
@@ -133,7 +138,8 @@ function scanIconEntries() {
                     } catch { /* 单文件不可读时跳过 */ }
                 }
             }
-            const foodPath = path.join(root, role, 'imgs', 'food.webp')
+            if (root !== CHARACTER_DIR) continue
+            const foodPath = foodImagePath(role)
             if (fs.existsSync(foodPath)) {
                 try {
                     entries.push({ role, baseMode: 'food', file: 'food.webp', path: foodPath, hash: md5(fs.readFileSync(foodPath)) })
@@ -171,18 +177,18 @@ export function getIconHashIndex({ force = false } = {}) {
 
 /** 取某角色某模式的图标候选（含 hash） */
 export function getIconCandidates(role, baseMode) {
+    // 不信任旧索引中的绝对路径；补图后立即可用，删图后立即退出候选。
+    if (baseMode === 'food') {
+        const local = foodImagePath(role)
+        try {
+            return [{ file: 'food.webp', path: local, hash: md5(fs.readFileSync(local)) }]
+        } catch { return [] }
+    }
     const index = getIconHashIndex()
     const byRole = index.byRole.get(role)
     const list = byRole?.get(baseMode) || []
     if (list.length) return list.map(e => ({ file: e.file, path: e.path, hash: e.hash }))
     // 索引未覆盖时的兜底：直接读盘
-    if (baseMode === 'food') {
-        const local = path.join(CHARACTER_DIR, role, 'imgs', 'food.webp')
-        const miao = path.join(MIAO_CHARACTER_DIR, role, 'imgs', 'food.webp')
-        const p = fs.existsSync(local) ? local : (fs.existsSync(miao) ? miao : null)
-        if (!p) return []
-        return [{ file: 'food.webp', path: p, hash: md5(fs.readFileSync(p)) }]
-    }
     if (baseMode === 'constellation') {
         return listCharacterFiles(role, 'icons')
             .filter(({ file }) => /^cons-\d+\.webp$/i.test(file))

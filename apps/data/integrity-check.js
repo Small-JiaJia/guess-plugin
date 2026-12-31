@@ -12,7 +12,7 @@
 
 import fs from 'fs'
 import path from 'path'
-import { CHARACTER_DIR } from '../shared/paths.js'
+import { CHARACTER_DIR, foodImagePath } from '../shared/paths.js'
 import {
     getAllRoleInfo,
     foodFingerprints,
@@ -33,7 +33,7 @@ export async function checkFoodImages() {
         if (!info.specialDish || !info.icon) continue
         if (!fs.existsSync(path.join(CHARACTER_DIR, role))) continue
 
-        const filePath = path.join(CHARACTER_DIR, role, 'imgs', 'food.webp')
+        const filePath = foodImagePath(role)
         report.total++
 
         const check = await foodFingerprints.verify(role, filePath, { minBytes: FOOD_MIN_BYTES })

@@ -9,7 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { puzzleGames, randomItem, shuffleArray } from './core.js'
 // 生日贺图、特色料理等本地独有素材需直接定位本地目录
-import { CHARACTER_DIR as GENSHIN_CHARACTER_DIR } from './shared/paths.js'
+import { CHARACTER_DIR as GENSHIN_CHARACTER_DIR, foodImagePath } from './shared/paths.js'
 import {
     resolveCharacterFile,
     resolveCharacterDir,
@@ -108,8 +108,14 @@ function getImgsCandidates(name, baseName, withSecond) {
         .filter(Boolean)
 }
 
+const FOOD_MODES = new Set(['food', 'food_simple', 'food_hard'])
+
 // ---------- 图片路径获取（支持默认和特殊立绘随机） ----------
 export function getImagePath(mode, name, fixedPath = null) {
+    if (FOOD_MODES.has(mode)) {
+        const local = name && foodImagePath(name)
+        return local && fs.existsSync(local) ? local : null
+    }
     if (fixedPath) {
         if (fs.existsSync(fixedPath)) return fixedPath
         return null
@@ -118,10 +124,6 @@ export function getImagePath(mode, name, fixedPath = null) {
     if (mode === 'birthday') {
         const img = getRandomBirthdayImage(name)
         return img ? img.filePath : null
-    }
-
-    if (mode === 'food' || mode === 'food_simple' || mode === 'food_hard') {
-        return resolveCharacterFile(name, 'imgs', 'food.webp')
     }
 
     if (mode === 'constellation' || mode === 'constellation_simple' || mode === 'constellation_hard') {
@@ -161,9 +163,7 @@ export function checkImageExists(mode, name) {
     if (mode === 'birthday') {
         return hasBirthdayImages(name)
     }
-    if (mode === 'food' || mode === 'food_simple' || mode === 'food_hard') {
-        return resolveCharacterFile(name, 'imgs', 'food.webp') !== null
-    }
+    if (FOOD_MODES.has(mode)) return getImagePath(mode, name) !== null
     if (mode === 'constellation' || mode === 'constellation_simple' || mode === 'constellation_hard') {
         return getConstellationIconPaths(name).length > 0
     }
@@ -192,9 +192,6 @@ export function getFixedIconPath(mode, name) {
     if (mode === 'birthday') {
         const img = getRandomBirthdayImage(name)
         return img ? img.filePath : null
-    }
-    if (mode === 'food' || mode === 'food_simple' || mode === 'food_hard') {
-        return resolveCharacterFile(name, 'imgs', 'food.webp')
     }
     if (mode === 'constellation' || mode === 'constellation_simple' || mode === 'constellation_hard') {
         return randomItem(getConstellationIconPaths(name)) || null
@@ -265,11 +262,12 @@ export async function generateCrop(game) {
     // 命座/天赋/料理模式：直接使用固定图片（不裁剪）
     if (mode === 'constellation' || mode === 'constellation_simple' || mode === 'constellation_hard' ||
         mode === 'talent' || mode === 'talent_simple' || mode === 'talent_hard' ||
-        mode === 'food' || mode === 'food_simple' || mode === 'food_hard') {
-        if (!iconPath || !fs.existsSync(iconPath)) {
+        FOOD_MODES.has(mode)) {
+        const source = FOOD_MODES.has(mode) ? getImagePath(mode, name) : iconPath
+        if (!source || !fs.existsSync(source)) {
             throw new Error(`图片不存在: ${name}`)
         }
-        const image = sharp(iconPath)
+        const image = sharp(source)
         return await image.webp({ quality: 90 }).toBuffer()
     }
 

@@ -32,7 +32,7 @@ export default class Guess extends plugin {
                 // 状态查询不限制权限，安装本身仅限主人（在 install.js 内校验）
                 { reg: '^#查看素材状态$', fnc: 'showAssetStatus' },
                 { reg: '^#安装猜角色资源$', fnc: 'installHint' },
-                { reg: '^#确认安装猜角色资源$', fnc: 'installConfirm' },
+                { reg: '^#更新猜角色资源$', fnc: 'installConfirm' },
                 { reg: '^#命座猜角色(简单|普通|困难)?$', fnc: 'startIconConstellation' },
                 { reg: '^#天赋猜角色(简单|普通|困难)?$', fnc: 'startIconTalent' },
                 { reg: '^#料理猜角色(简单|普通|困难)?$', fnc: 'startIconFood' },

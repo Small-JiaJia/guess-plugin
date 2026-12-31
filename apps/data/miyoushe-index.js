@@ -681,7 +681,7 @@ export async function backfillMissingImages(options = {}) {
 
     log.info(`[米游社索引] 发现 ${missing.length} 张缺图/损坏，开始回填`)
 
-    const index = loadIndex()
+    let index = loadIndex()
     const missingKeys = new Set(missing.map(item => item.key))
     const notIndexed = [...missingKeys].filter(key => !index.posts[key])
 
@@ -689,6 +689,7 @@ export async function backfillMissingImages(options = {}) {
     // 只有「有缺图且索引查不到」时才值得翻页，避免无谓开销
     if (rebuildIndex || (notIndexed.length && incremental)) {
         indexInfo = await buildPostIndex({ stopBefore, incremental })
+        index = loadIndex()
     }
 
     const details = []

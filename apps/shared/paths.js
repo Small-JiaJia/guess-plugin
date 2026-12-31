@@ -86,7 +86,7 @@ export const ICON_INDEX_FILE = path.join(CACHE_DIR, 'icon-index.json')
  * 动漫脸检测模型（ONNX，约 12MB）。
  *
  * 来源：deepghs/anime_face_detection · face_detect_v1.4_n（MIT）。
- * 由 `#安装猜角色资源` 阶段下载到 cache/，不进 git。
+ * 由 `#更新猜角色资源` 下载到 cache/，不进 git。
  * face-detector.js 加载它做精确避脸；缺失时静默降级为启发式避脸。
  */
 export const FACE_MODEL_FILE = path.join(CACHE_DIR, 'anime-face-model.onnx')
@@ -98,7 +98,7 @@ export const FACE_MODEL_URL =
  * u2netp 显著性/抠图模型（ONNX，约 4.4MB，Apache-2.0）。
  * 用于生日贺图的主体前景分离与 logo 识别（二期 G1b）。
  * 输入 input.1 [1,3,320,320]；输出 7 张 [1,1,320,320]，最后一张(1965)为最终显著图。
- * 由 `#安装猜角色资源` 下载到 cache/，缺失时生日选区自动降级到一期纯 JS 算法。
+ * 由 `#更新猜角色资源` 下载到 cache/，缺失时生日选区自动降级到一期纯 JS 算法。
  */
 export const U2NETP_MODEL_FILE = path.join(CACHE_DIR, 'u2netp.onnx')
 /** u2netp 下载源（HF 镜像，锁定 commit，大陆可达；sha256 前缀 309c8469258dda74） */
@@ -113,6 +113,11 @@ export function characterDir(name) {
 /** 某个角色的图片目录 */
 export function characterImgsDir(name) {
     return path.join(CHARACTER_DIR, name, 'imgs')
+}
+
+/** 特色料理只使用本插件安装的图标。 */
+export function foodImagePath(name) {
+    return path.join(characterImgsDir(name), 'food.webp')
 }
 
 /** 某个角色的图标目录 */

@@ -1,6 +1,6 @@
 // ============================================================
 // 模块：资源安装 (install)
-// 职责：`#安装猜角色资源` 指令，集中处理所有需要联网的素材下载。
+// 职责：`#安装猜角色资源` 展示说明，`#更新猜角色资源` 执行下载。
 //
 // 背景：
 //   早期版本在启动钩子里静默下载料理图标、生日贺图、米游社补位等素材。
@@ -26,7 +26,7 @@
 import fs from 'fs'
 import path from 'path'
 import {
-    CHARACTER_DIR,
+    CHARACTER_DIR, characterImgsDir, FOOD_DATA_FILE,
     BIRTHDAY_DATA_FILE,
     MIYOUSHE_POST_INDEX_FILE,
     FACE_MODEL_FILE,
@@ -67,12 +67,21 @@ export const INSTALL_INTRO = [
     '2. 特色料理图标（约 120 张，2 MB）',
     '3. 米游社补位与缺图回填（按需）',
     '4. 动漫脸检测模型（约 12 MB，用于精确避开脸部）',
+    '5. 显著性模型（约 4.4 MB，用于生日贺图选区）',
     '',
-    '合计约 220 MB，视网络需 5~20 分钟。',
+    '合计约 240 MB，视网络需 5~20 分钟。',
     '安装期间其它玩法可正常使用，但不要重复发送本指令。',
     '',
-    '确认后请发送：#确认安装猜角色资源',
+    '开始下载或补齐素材，请发送：#更新猜角色资源',
 ].join('\n')
+
+function readJson(file) {
+    try {
+        return JSON.parse(fs.readFileSync(file, 'utf-8')) || {}
+    } catch {
+        return {}
+    }
+}
 
 /**
  * 检测文字数据是否就绪。
@@ -89,16 +98,7 @@ export const INSTALL_INTRO = [
  *
  * @returns {{ birthdayMessages: number, postIndex: number }}
  */
-export function checkTextData() {
-    const readJson = file => {
-        try {
-            return JSON.parse(fs.readFileSync(file, 'utf-8'))
-        } catch {
-            return null
-        }
-    }
-
-    const birthday = readJson(BIRTHDAY_DATA_FILE)
+export function checkTextData(birthday = readJson(BIRTHDAY_DATA_FILE)) {
     const index = readJson(MIYOUSHE_POST_INDEX_FILE)
 
     return {
@@ -107,46 +107,50 @@ export function checkTextData() {
     }
 }
 
-/**
- * 检测素材是否已安装。
- *
- * 判定依据是「生日贺图是否存在」——它体积最大、下载最慢，
- * 也是最容易缺失的一项。用户装过一次之后这里就会是 true。
- *
- * @returns {{ installed: boolean, birthdayRoles: number, foodRoles: number }}
- */
+/** 只查本地目录和元数据，不联网、不解码图片。料理范围与下载器一致。 */
 export function checkAssetsInstalled() {
     let birthdayRoles = 0
     let foodRoles = 0
+    const food = readJson(FOOD_DATA_FILE)
+    const birthday = readJson(BIRTHDAY_DATA_FILE)
+    const missingFood = []
+    const presentBirthday = new Set()
 
     let dirs = []
     try {
         dirs = fs.readdirSync(CHARACTER_DIR, { withFileTypes: true })
             .filter(d => d.isDirectory())
             .map(d => d.name)
-    } catch {
-        return { installed: false, birthdayRoles: 0, foodRoles: 0, totalRoles: 0 }
-    }
+    } catch { /* 未安装时按空目录统计 */ }
 
     for (const name of dirs) {
-        const imgs = path.join(CHARACTER_DIR, name, 'imgs')
-        let files
+        let files = []
         try {
-            files = fs.readdirSync(imgs)
-        } catch {
-            continue
+            files = fs.readdirSync(characterImgsDir(name), { withFileTypes: true })
+                .filter(f => f.isFile()).map(f => f.name)
+        } catch { /* 缺少 imgs 目录的角色也应计入缺图 */ }
+        const before = presentBirthday.size
+        for (const file of files) {
+            const match = /^Birthday-(\d+)\.(webp|png|jpg|jpeg)$/i.exec(file)
+            if (match) presentBirthday.add(`${name}-${match[1]}`)
         }
-        if (files.some(f => /^Birthday-\d+\.(webp|png|jpg|jpeg)$/i.test(f))) birthdayRoles++
-        if (files.includes('food.webp')) foodRoles++
+        if (presentBirthday.size > before) birthdayRoles++
+        if (food[name]?.specialDish && food[name].icon) {
+            if (files.includes('food.webp')) foodRoles++
+            else missingFood.push(name)
+        }
     }
-
-    return {
-        // 有 10 个以上角色具备生日贺图，就认为装过了
-        installed: birthdayRoles >= 10,
-        birthdayRoles,
-        foodRoles,
-        totalRoles: dirs.length,
+    let missingBirthday = 0
+    for (const [role, years] of Object.entries(birthday)) {
+        for (const year of Object.keys(years || {})) {
+            if (!presentBirthday.has(`${role}-${year}`)) missingBirthday++
+        }
     }
+    const status = {
+        ...checkTextData(birthday), birthdayRoles, missingBirthday, totalRoles: dirs.length,
+        foodRoles, foodTotal: foodRoles + missingFood.length, missingFood,
+    }
+    return { ...status, installed: !deriveStatusFlags(status).needDownload }
 }
 
 /**
@@ -163,11 +167,9 @@ export async function getAssetStatus() {
     const { isFaceDetectorAvailable } = await import('./engine/face-detector.js')
     const { isSaliencyAvailable } = await import('./engine/u2net-saliency.js')
     const base = checkAssetsInstalled()
-    const text = checkTextData()
 
     return {
         ...base,
-        ...text,
         miaoAvailable: isMiaoAvailable(),
         faceModel: isFaceDetectorAvailable(),
         u2netp: isSaliencyAvailable(),
@@ -183,14 +185,15 @@ export async function getAssetStatus() {
  * （历史上 faceModel 的 undefined/false 就曾在此分叉，导致测试出现假失败）。
  */
 export function deriveStatusFlags(status) {
-    const { birthdayRoles = 0, foodRoles = 0, birthdayMessages = 0, faceModel } = status
+    const { birthdayRoles = 0, foodRoles = 0, foodTotal = foodRoles, birthdayMessages = 0, faceModel } = status
+    const foodMissing = foodRoles === 0 || foodRoles < foodTotal
+    const birthdayMissing = birthdayRoles === 0 || status.missingBirthday > 0
     return {
         // 旧调用方可能不传 faceModel；undefined 时既不高亮也不算缺失
         showFaceRow: faceModel !== undefined,
         faceMissing: faceModel === false,
-        needDownload:
-            birthdayRoles === 0 || foodRoles === 0 ||
-            birthdayMessages === 0 || faceModel === false,
+        foodMissing, birthdayMissing,
+        needDownload: birthdayMissing || foodMissing || birthdayMessages === 0,
     }
 }
 
@@ -201,7 +204,7 @@ export function renderAssetStatus(status) {
         birthdayMessages = 0, postIndex = 0,
         miaoAvailable, faceModel, u2netp, installing, stage,
     } = status
-    const { showFaceRow, needDownload } = deriveStatusFlags(status)
+    const { showFaceRow, needDownload, foodMissing, birthdayMissing } = deriveStatusFlags(status)
 
     const mark = (ok, partial) => (ok ? '✅' : partial ? '⚠️' : '❌')
 
@@ -226,11 +229,15 @@ export function renderAssetStatus(status) {
     // 需要下载的图片
     lines.push('')
     lines.push(
-        `${mark(birthdayRoles > 0, false)} 生日贺图：${birthdayRoles}/${totalRoles} 个角色`
+        `${mark(!birthdayMissing, birthdayRoles > 0)} 生日贺图：${birthdayRoles}/${totalRoles} 个角色` +
+        (status.missingBirthday ? `（缺 ${status.missingBirthday} 张）` : '')
     )
     lines.push(
-        `${mark(foodRoles > 0, false)} 特色料理：${foodRoles}/${totalRoles} 个角色`
+        `${mark(!foodMissing, foodRoles > 0)} 特色料理：${foodRoles}/${status.foodTotal || '未知'} 个角色`
     )
+    if (status.missingFood?.length) {
+        lines.push(`   本地缺图：${status.missingFood.slice(0, 8).join('、')}${status.missingFood.length > 8 ? '等' : ''}`)
+    }
 
     // 脸检测模型：精确避脸用，缺失时自动退回启发式（仍能玩）
     // undefined = 旧调用方未传该字段，不显示这一行
@@ -259,7 +266,9 @@ export function renderAssetStatus(status) {
         lines.push('请等待完成后再开始游戏。')
     } else if (needDownload) {
         lines.push('部分素材尚未下载。')
-        lines.push('请主人发送 #安装猜角色资源 查看说明并安装。')
+        lines.push('请主人发送 #更新猜角色资源 补齐素材。')
+    } else if (!miaoAvailable) {
+        lines.push('本地素材已就绪，基础图源尚未就绪。')
     } else {
         lines.push('素材完整，可以开始游戏。')
     }
@@ -272,7 +281,7 @@ export function notInstalledMessage(modeName = '该模式') {
     return [
         `${modeName}需要先下载素材才能开始。`,
         '',
-        '请发送 #安装猜角色资源 查看说明并安装。',
+        '请主人发送 #安装猜角色资源 查看说明，或发送 #更新猜角色资源 下载素材。',
     ].join('\n')
 }
 
@@ -296,7 +305,7 @@ export async function diagnoseMissingAssets(modeName = '该模式') {
             '',
             '请任选其一：',
             '1. 安装 miao-plugin（推荐，可玩全部模式）',
-            '2. 发送 #安装猜角色资源 补充可下载的素材',
+            '2. 请主人发送 #更新猜角色资源 补充可下载的素材',
         ].join('\n')
     }
 
@@ -385,11 +394,18 @@ async function runInstall(report) {
         try {
             await report(`正在下载：${name}…`)
             const result = await fn()
+            if (result?.ok === false) {
+                throw new Error(result.reason === 'no-page-data' ? '未获取到生日页面数据' : result.reason || '任务失败')
+            }
+            if (result?.failed > 0) throw new Error(`${result.failed} 项下载失败`)
+            if (result?.missing > result?.filled) {
+                throw new Error(`仍有 ${result.missing - result.filled} 张缺图未回填`)
+            }
             stages.push({ name, ok: true, result })
             return result
         } catch (err) {
             // 素材之间相互独立：某个源临时不可用不该让用户整体重来
-            logger.error(`[猜角色] 资源安装「${name}」失败：${err.message}`)
+            globalThis.logger?.error?.(`[猜角色] 资源安装「${name}」失败：${err.message}`)
             stages.push({ name, ok: false, error: err.message })
             await report(`${name} 失败：${err.message}（继续下一项）`)
             return null
@@ -449,12 +465,10 @@ function startInstall(report) {
 
     installProgress = { stage: '准备中', startedAt: Date.now() }
 
-    // 关键：同步构造任务并立即赋给 installTask。
-    // runInstall 是 async 函数，调用它返回 Promise 时函数体尚未执行，
-    // 因此从「检查」到「赋值」之间没有任何 await，不存在竞态窗口。
-    installTask = runInstall(report)
+    // 先占锁，下一个微任务再调用进度回调，避免同步重入。
+    installTask = Promise.resolve().then(() => runInstall(report))
         .catch(err => {
-            logger.error(`[猜角色] 资源安装失败：${err.message}`)
+            globalThis.logger?.error?.(`[猜角色] 资源安装失败：${err.message}`)
             return { ok: false, stages: [{ name: '安装', ok: false, error: err.message }] }
         })
         .finally(() => {
@@ -517,7 +531,7 @@ export async function installHint(e) {
             '',
             `当前已有 ${status.birthdayRoles} 个角色的生日贺图、${status.foodRoles} 个角色的料理图。`,
             '',
-            '如需强制重新下载，发送：#确认安装猜角色资源',
+            '如需重新检查并补齐，发送：#更新猜角色资源',
         ].join('\n'))
         return true
     }
@@ -526,9 +540,9 @@ export async function installHint(e) {
     return true
 }
 
-// ---------- 指令：确认执行 ----------
+// ---------- 指令：更新资源 ----------
 
-/** `#确认安装猜角色资源` —— 真正开始下载 */
+/** `#更新猜角色资源` —— 首次下载或检查并补齐素材 */
 export async function installConfirm(e) {
     // 权限校验放在最前：任何 await 之前，防止非主人进入下载流程
     if (!isMaster(e)) {
@@ -575,7 +589,7 @@ export async function installConfirm(e) {
     if (ok) {
         lines.push('全部完成，现在可以开始游戏了。')
     } else {
-        lines.push('部分素材失败，可稍后重发 #确认安装猜角色资源 重试（已完成的会自动跳过）。')
+        lines.push('部分素材失败，可稍后重发 #更新猜角色资源 重试（已完成的会自动跳过）。')
     }
 
     await send(lines.join('\n'))

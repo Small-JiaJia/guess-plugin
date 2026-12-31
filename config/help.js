@@ -64,7 +64,7 @@ export const helpGroups = [
         items: [
             { command: '#查看素材状态', description: '查看当前素材是否齐全，所有人可用' },
             { command: '#安装猜角色资源', description: '查看需要下载什么、占用多大' },
-            { command: '#确认安装猜角色资源', description: '开始下载（约 220 MB）' }
+            { command: '#更新猜角色资源', description: '首次下载或检查并补齐素材' }
         ]
     }
 ]

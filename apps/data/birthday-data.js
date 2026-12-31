@@ -593,16 +593,17 @@ export function upsertBirthdayMessage(role, year, message) {
     if (!role || !year || typeof message !== 'string' || !message.trim()) return false
 
     const yearKey = String(year)
-    const current = messagesCache[role]?.[yearKey]
+    const messages = getBirthdayMessages()
+    const current = messages[role]?.[yearKey]
     // 内容相同则不重复写盘
     if (current === message) return false
 
-    if (!messagesCache[role]) messagesCache[role] = {}
-    messagesCache[role][yearKey] = message
+    const next = { ...messages, [role]: { ...messages[role], [yearKey]: message } }
 
     try {
         fs.mkdirSync(path.dirname(DATA_JSON), { recursive: true })
-        fs.writeFileSync(DATA_JSON, JSON.stringify(messagesCache, null, 2) + '\n', 'utf-8')
+        fs.writeFileSync(DATA_JSON, JSON.stringify(next, null, 2) + '\n', 'utf-8')
+        messagesCache = next
         messagesCacheMtimeMs = getMessagesFileMtimeMs()
     } catch (err) {
         log.error(`[生日贺图] 写入 ${role} ${yearKey} 贺语失败：${err.message}`)
@@ -613,7 +614,7 @@ export function upsertBirthdayMessage(role, year, message) {
 
 /** 查询单个角色某年已有贺语 */
 export function getBirthdayMessageOf(role, year) {
-    return messagesCache[role]?.[String(year)] ?? null
+    return getBirthdayMessages()[role]?.[String(year)] ?? null
 }
 
 /** 仅供测试：重置内部状态 */
