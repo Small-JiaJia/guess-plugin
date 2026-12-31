@@ -1,28 +1,10 @@
-import { games, puzzleGames, shuffleArray, replyOrThrow, cleanTimeout } from '../core.js'
+import { games, puzzleGames, shuffleArray, replyOrThrow, cleanTimeout, withGameAction } from '../core.js'
 import { generateCrop, enlargeCrop, renderPuzzleState, SMART_CROP_MODES, smartHintCrop, selectBirthdayRegion } from '../image.js'
 import { pickRevealFragment, placeRevealedFragment } from '../engine/image-puzzle.js'
 import { buildHintMessage } from '../icon.js'
 import { handlePixelHint } from '../pixel.js'
 import { computeInnerCells, countAllInnerCells, renderShadowImage, getInkCellStrengths } from '../shadow.js'
-import { reveal } from './reveal.js'
-
-const hintQueues = new Map()
-
-async function withHintLock(groupId, action) {
-    const previous = hintQueues.get(groupId) || Promise.resolve()
-    let release
-    const current = new Promise(resolve => { release = resolve })
-    const tail = previous.then(() => current)
-    hintQueues.set(groupId, tail)
-
-    await previous
-    try {
-        return await action()
-    } finally {
-        release()
-        if (hintQueues.get(groupId) === tail) hintQueues.delete(groupId)
-    }
-}
+import { revealCurrent } from './reveal.js'
 
 // ---------- 提示指令 ----------
 export async function hint(e) {
@@ -33,24 +15,16 @@ export async function hint(e) {
         return false
     }
 
-    const game = games.get(groupId)
-    const puzzleState = puzzleGames.get(groupId)
-    const isCurrentGame = () => games.get(groupId) === game && puzzleGames.get(groupId) === puzzleState
-
-    return withHintLock(groupId, async () => {
-        if (!isCurrentGame()) {
-            await e.reply('当前游戏状态已变化，请重新发送 #提示')
-            return false
-        }
-        if (cleanTimeout(groupId)) {
-            await e.reply('游戏已超时，请重新开始')
-            return false
-        }
-        return hintCurrentGame(e, game, puzzleState, isCurrentGame)
-    })
+    if (!games.has(groupId) && !puzzleGames.has(groupId)) {
+        await e.reply('当前没有进行中的游戏')
+        return false
+    }
+    return withGameAction(e, state => hintCurrentGame(e, state),
+        () => e.reply('当前游戏状态已变化，请重新发送 #提示'))
 }
 
-async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
+async function hintCurrentGame(e, state) {
+    const { game, puzzle: puzzleState, isCurrentGame } = state
     // 碎碎冰模式
     if (puzzleState) {
         const unrevealed = puzzleState.fragments.filter(f => !f.isRevealed)
@@ -63,7 +37,8 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         try {
             if (!game) throw new Error('拼图游戏状态不存在')
             // 全域随机揭示 + 高价值偏好（位置不可预测，但少抽到看不懂的块）
-            const randomFrag = pickRevealFragment(puzzleState.fragments)
+            const selected = pickRevealFragment(puzzleState.fragments)
+            const randomFrag = { ...selected, isRevealed: true }
             // 重定位：远离已揭示块，保证看得出是"新的一块"
             placeRevealedFragment(
                 randomFrag,
@@ -72,7 +47,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
                 puzzleState.originalHeight
             )
             const fragments = puzzleState.fragments.map(fragment =>
-                fragment === randomFrag ? { ...fragment, isRevealed: true } : fragment
+                fragment === selected ? randomFrag : fragment
             )
             const totalRevealed = fragments.filter(f => f.isRevealed).length
             const buffer = await renderPuzzleState(
@@ -86,17 +61,12 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
                 `\n\n📖 #提示 揭示 1 块碎片（已揭示 ${totalRevealed}/${puzzleState.totalCount}）`
             ])
             if (!isCurrentGame()) return false
-            randomFrag.isRevealed = true
+            puzzleState.fragments = fragments
         } catch (err) {
             logger?.error('[碎碎冰] #提示 揭示碎片失败', err)
             await e.reply(`揭示碎片失败：${err.message}`)
         }
         return true
-    }
-
-    if (!game) {
-        await e.reply('当前没有进行中的游戏')
-        return false
     }
 
     // 生日模式
@@ -107,8 +77,7 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         if (game.hintCount >= game.maxHints) {
             await e.reply('已达到最大提示次数，即将揭晓答案……')
             if (!isCurrentGame()) return false
-            await reveal(e)
-            return true
+            return revealCurrent(state)
         }
 
         try {
@@ -189,6 +158,10 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
 
         // ★ 排名渗墨显影：按内格数量推进，连续显影，保持皮影戏褐色质感
         if (game.shadowInkPlan) {
+            if (game.shadowInkRound >= 5) {
+                await e.reply('剪影已全部显影，请作答或发送 #看答案')
+                return true
+            }
             const plan = game.shadowInkPlan
             const round = Math.min(5, (game.shadowInkRound || 0) + 1)
             const strengths = getInkCellStrengths(plan, round)
@@ -349,6 +322,10 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
         return true
     }
 
+    if (game.cropSide >= Math.min(game.imageWidth, game.imageHeight)) {
+        return revealCurrent(state)
+    }
+
     // ★ 6 条指令：同心放大（初始块固定在画面同一位置，越放越大）
     if (SMART_CROP_MODES.has(game.mode)) {
         const nextGame = { ...game, shownBounds: [...(game.shownBounds || [])] }
@@ -378,12 +355,6 @@ async function hintCurrentGame(e, game, puzzleState, isCurrentGame) {
     }
 
     // 普通模式：扩大裁剪（其余玩法保持原样）
-    const minSide = Math.min(game.imageWidth, game.imageHeight)
-    if (game.cropSide >= minSide) {
-        await reveal(e)
-        return true
-    }
-
     const nextGame = { ...game, shownBounds: [...(game.shownBounds || [])] }
     const full = enlargeCrop(nextGame)
     try {

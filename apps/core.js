@@ -6,7 +6,7 @@
 export {
     games, puzzleGames, recentlyUsed, GAME_TIMEOUT, COOLDOWN_MS,
     withGameStartLock, withRoleReservation, isRoleReserved,
-    replyOrThrow, cleanPuzzleGame, cleanTimeout
+    replyOrThrow, cleanPuzzleGame, cleanTimeout, withGameAction
 } from './data/game-state.js'
 export {
     roleNames, aliasMap, birthdayMessages,

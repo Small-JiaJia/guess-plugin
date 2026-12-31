@@ -140,6 +140,45 @@ export async function replyOrThrow(e, message) {
     return result
 }
 
+// 队列跟随对局对象，新局不必等待旧局的网络回复。#结束和超时可随时使队列失效。
+const actionQueues = new WeakMap()
+
+export async function withGameAction(e, action, onStale) {
+    const id = e.group_id
+    const game = games.get(id)
+    const puzzle = puzzleGames.get(id)
+    const key = game || puzzle
+    if (!key) return false
+    const isCurrentGame = () => games.get(id) === game && puzzleGames.get(id) === puzzle
+    const previous = actionQueues.get(key)
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    actionQueues.set(key, gate)
+    try {
+        if (previous) await previous
+        if (!isCurrentGame() || cleanTimeout(id)) {
+            if (onStale) await onStale()
+            return false
+        }
+        async function send(message, finish = false) {
+            if (!isCurrentGame()) return false
+            try {
+                await replyOrThrow(e, message)
+            } catch (err) {
+                globalThis.logger?.warn?.(`[猜角色] 回复失败，保留对局进度：${err.message}`)
+                return false
+            }
+            if (!isCurrentGame()) return false
+            if (finish) cleanPuzzleGame(id)
+            return true
+        }
+        return await action({ game, puzzle, isCurrentGame, send })
+    } finally {
+        release()
+        if (actionQueues.get(key) === gate) actionQueues.delete(key)
+    }
+}
+
 export function cleanPuzzleGame(groupId) {
     if (puzzleGames.has(groupId)) {
         const pState = puzzleGames.get(groupId)

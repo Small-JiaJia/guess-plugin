@@ -30,7 +30,7 @@ import { iconSlot } from './engine/icon-index.js'
 import {
     DIFFICULTY_CONFIG, planIconHints, formatIconHintMessage,
 } from './engine/icon-hint-planner.js'
-import { drawIconRole } from './engine/icon-roster.js'
+import { drawIconRole, commitIconDraw } from './engine/icon-roster.js'
 import { getTalentForIcon } from './data/talent-data.js'
 
 /** 启用新算法的图标模式 */
@@ -83,8 +83,7 @@ async function startIconGameReserved(e, baseMode, difficulty, modeName, groupId)
     const unplayableTalent = baseMode === 'talent' ? getUnplayableTalentRoles() : new Set()
     let imageNames = []
     for (const name of loadedNames) {
-        // 少数角色（如达妮卡/安娜丝塔夏）有图标但 genshin-db 缺基础数据，
-        // 进到 startIconGameForRole 会因 getExtraData 为空而开局失败，提前剔除
+        // 提前剔除缺基础数据的角色，避免抽中后才发现无法开局。
         if (!getExtraData(name)) continue
         if (baseMode === 'food') {
             const info = getRoleInfo(name)
@@ -119,23 +118,29 @@ async function startIconGameReserved(e, baseMode, difficulty, modeName, groupId)
         return false
     }
 
-    let name
+    let drawn
+    const reservedNames = imageNames.filter(isRoleReserved)
     if (V2_ICON_MODES.has(baseMode)) {
-        const drawn = drawIconRole({
-            availableNames,
+        drawn = drawIconRole({
+            availableNames, reservedNames,
             bagState: loadIconBag(baseMode),
             recentlyUsed,
             now,
             cooldownMs: COOLDOWN_MS,
         })
-        if (drawn) {
-            name = drawn.name
-            saveIconBag(baseMode, drawn.bagState)
-        }
     }
-    if (!name) name = randomItem(availableNames)
+    const name = drawn?.name || randomItem(availableNames)
     return withRoleReservation(name, commitRole => startIconGameForRole(
-        e, baseMode, difficulty, modeName, groupId, name, mode, initialHintCount, commitRole
+        e, baseMode, difficulty, modeName, groupId, name, mode, initialHintCount, () => {
+            commitRole()
+            if (!drawn) return
+            // 发图期间其他群可能已扣过同一袋；仅扣本次成功的角色。
+            const latest = loadIconBag(baseMode)
+            const next = commitIconDraw(drawn, latest, availableNames.length + reservedNames.length)
+            // 旧袋最后一人可能在本次重洗期间已成功发图。
+            next.bag = next.bag.filter(n => !reservedNames.includes(n) || (recentlyUsed.get(n) || 0) < now)
+            saveIconBag(baseMode, next)
+        }
     ))
 }
 
@@ -156,14 +161,13 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
     let iconFile = null
     let iconHash = null
     let iconCollision = false
-    let history = null
     let hintPool
     let hintIndex
     let hintPlan = null
     let hintCursor = 0
 
     if (isV2) {
-        history = loadIconHistory()
+        const history = loadIconHistory()
         const picked = selectIcon({
             role: name,
             baseMode,
@@ -209,7 +213,7 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
     }
 
     if (!iconPath) {
-        await e.reply(`未找到 ${name} 的${modeName}图片文件`)
+        await e.reply(needsInstallMessage(modeName))
         return false
     }
 
@@ -243,9 +247,10 @@ async function startIconGameForRole(e, baseMode, difficulty, modeName, groupId, 
         } else {
             await replyOrThrow(e, segment.image(buffer))
         }
+        if (games.get(groupId) !== game) return false
         commitRole()
         if (isV2 && iconFile) {
-            saveIconHistory(recordIconUse(history, {
+            saveIconHistory(recordIconUse(loadIconHistory(), {
                 baseMode,
                 role: name,
                 file: iconFile,

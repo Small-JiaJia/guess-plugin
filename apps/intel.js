@@ -106,54 +106,49 @@ async function startIntelForRole(e, groupId, target, commitRole) {
 }
 
 /** 作答处理，由 apps/commands/guess.js 分流调用 */
-export async function handleIntelGuess(e, game) {
+export async function handleIntelGuess(e, game, send) {
     const input = e.msg?.trim()
     const name = await resolveIntelName(input)
     if (!name) return false
 
-    const groupId = e.group_id
     if (game.guesses.some(item => item.name === name)) {
-        await e.reply('这名角色已经猜过了')
+        await send('这名角色已经猜过了')
         return true
     }
 
     const answerProfile = getIntelProfile(game.name)
     const guessProfile = getIntelProfile(name)
     if (!answerProfile || !guessProfile) {
-        await e.reply('角色数据异常，请发送 #结束 后重试')
+        await send('角色数据异常，请发送 #结束 后重试')
         return true
     }
 
     const evaluation = evaluateGuess(guessProfile, answerProfile)
-    game.guesses.push({ name, columns: evaluation.columns })
+    const guesses = [...game.guesses, { name, columns: evaluation.columns }]
+    if (evaluation.isWin) {
+        await send(await buildWinReply(answerProfile), true)
+        return true
+    }
 
     let tableBuffer
     try {
-        tableBuffer = await renderIntelTable(game.guesses)
+        tableBuffer = await renderIntelTable(guesses)
     } catch (err) {
         logger?.error('[芙一把] 表格渲染失败', err)
-        await e.reply('表格渲染失败，请稍后重试')
-        game.guesses.pop()
+        await send('表格渲染失败，请稍后重试')
         return true
     }
 
-    if (evaluation.isWin) {
-        games.delete(groupId)
-        return sendWinReply(e, answerProfile)
-    }
-
-    if (game.guesses.length >= INTEL_MAX_ATTEMPTS) {
-        games.delete(groupId)
-        await replyOrThrow(e, [segment.image(tableBuffer), '\n\n', `8 次机会已用尽，答案是 ${game.name}`])
-        return true
-    }
-
-    await replyOrThrow(e, segment.image(tableBuffer))
+    const exhausted = guesses.length >= INTEL_MAX_ATTEMPTS
+    const message = exhausted
+        ? [segment.image(tableBuffer), '\n\n', `${INTEL_MAX_ATTEMPTS} 次机会已用尽，答案是 ${game.name}`]
+        : segment.image(tableBuffer)
+    if (await send(message, exhausted)) game.guesses = guesses
     return true
 }
 
 /** 猜对：上方 face.webp + 下方答案全绿行与文案，单条 e.reply 内用 \n\n 换行 */
-async function sendWinReply(e, answerProfile) {
+async function buildWinReply(answerProfile) {
     const parts = []
     const facePath = resolveCharacterFile(answerProfile.name, 'imgs', 'face.webp')
     if (facePath) {
@@ -171,13 +166,11 @@ async function sendWinReply(e, answerProfile) {
         logger?.error('[芙一把] 答案行渲染失败', err)
     }
     parts.push(`猜对了！答案是 ${answerProfile.name}`)
-    await replyOrThrow(e, parts)
-    return true
+    return parts
 }
 
 /** #看答案 / 失败时展示最终累积图与答案 */
-export async function sendIntelReveal(e, game) {
-    const answerProfile = getIntelProfile(game.name)
+export async function sendIntelReveal(game, send) {
     const rows = (game.guesses || []).map(item => ({ name: item.name, columns: item.columns }))
     let tableBuffer
     try {
@@ -188,7 +181,6 @@ export async function sendIntelReveal(e, game) {
     const parts = []
     if (tableBuffer) parts.push(segment.image(tableBuffer), '\n\n')
     parts.push(`答案是：${game.name}`)
-    await replyOrThrow(e, parts)
-    games.delete(e.group_id)
+    await send(parts, true)
     return true
 }

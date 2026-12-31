@@ -1,5 +1,5 @@
-import { games, puzzleGames, loadRoleData, cleanTimeout, cleanPuzzleGame, getBirthdayMessage, getExtraData } from '../core.js'
-import { generateCrop, renderReveal, renderPuzzleReveal } from '../image.js'
+import { loadRoleData, cleanTimeout, withGameAction, getBirthdayMessage, getExtraData } from '../core.js'
+import { generateCrop, renderReveal, renderPuzzleReveal, renderPuzzleState } from '../image.js'
 import { pickRevealFragment, placeRevealedFragment } from '../engine/image-puzzle.js'
 import { diagnoseWrongGuess } from '../engine/icon-hint-planner.js'
 import { getHintContext } from '../data/icon-state.js'
@@ -19,16 +19,18 @@ export async function guess(e) {
         return true
     }
 
-    // 碎碎冰模式
-    if (puzzleGames.has(groupId)) {
-        const puzzleState = puzzleGames.get(groupId)
-        if (!puzzleState) return false
+    if (!e.msg || typeof e.msg !== 'string') return false
+    const input = e.msg.trim()
+    if (input.startsWith('#')) return false
+    return withGameAction(e, state => guessCurrent(e, input, state))
+}
 
-        if (!e.msg || typeof e.msg !== 'string') return false
-        const input = e.msg.trim()
-        if (input.startsWith('#')) return false
+async function guessCurrent(e, input, { game, puzzle: puzzleState, isCurrentGame, send }) {
+    // 碎碎冰模式
+    if (puzzleState) {
 
         const { aliasMap } = await loadRoleData()
+        if (!isCurrentGame()) return false
         const knownName = aliasMap[input]
         const isCorrect = (input === puzzleState.name) || (knownName === puzzleState.name)
 
@@ -43,18 +45,18 @@ export async function guess(e) {
             }
             let replyParts = [segment.at(e.user_id), ` 恭喜答对！答案是 ${puzzleState.name}`]
             if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
-            await e.reply(replyParts)
-            cleanPuzzleGame(groupId)
+            await send(replyParts, true)
             return true
         }
 
-        // 猜错
-        puzzleState.wrongCount++
+        // 仅复制会改变的碎片状态，图片 buffer 仍然共享。
+        const wrongCount = puzzleState.wrongCount + 1
+        const fragments = puzzleState.fragments.map(f => ({ ...f }))
 
         let merged = false
         for (const threshold of puzzleState.mergeThresholds) {
-            if (puzzleState.wrongCount === threshold) {
-                const revealed = puzzleState.fragments.filter(f => f.isRevealed)
+            if (wrongCount === threshold) {
+                const revealed = fragments.filter(f => f.isRevealed)
                 const unplaced = revealed.filter(f => !f.isPlaced)
                 for (const frag of unplaced) frag.isPlaced = true
                 merged = true
@@ -65,21 +67,21 @@ export async function guess(e) {
         let newRevealed = false
         if (!merged) {
             // 全域随机揭示 + 高价值偏好（位置不可预测）
-            const unrevealed = puzzleState.fragments.filter(f => !f.isRevealed)
+            const unrevealed = fragments.filter(f => !f.isRevealed)
             const validUnrevealed = unrevealed.filter(f => f.score >= 0.15)
             if (validUnrevealed.length > 0) {
-                const randomFrag = pickRevealFragment(puzzleState.fragments)
+                const randomFrag = pickRevealFragment(fragments)
                 // 重定位：远离已揭示块
                 placeRevealedFragment(
                     randomFrag,
-                    puzzleState.fragments.filter(f => f.isRevealed),
+                    fragments.filter(f => f.isRevealed),
                     puzzleState.originalWidth,
                     puzzleState.originalHeight
                 )
                 randomFrag.isRevealed = true
                 newRevealed = true
             } else if (unrevealed.length > 0) {
-                const revealed = puzzleState.fragments.filter(f => f.isRevealed)
+                const revealed = fragments.filter(f => f.isRevealed)
                 const unplaced = revealed.filter(f => !f.isPlaced)
                 if (unplaced.length > 0) {
                     for (const frag of unplaced) frag.isPlaced = true
@@ -88,47 +90,39 @@ export async function guess(e) {
             }
         }
 
-        const totalRevealed = puzzleState.fragments.filter(f => f.isRevealed).length
-        const totalPlaced = puzzleState.fragments.filter(f => f.isPlaced).length
-        const nextThreshold = puzzleState.mergeThresholds.find(t => t > puzzleState.wrongCount)
+        const totalRevealed = fragments.filter(f => f.isRevealed).length
+        const totalPlaced = fragments.filter(f => f.isPlaced).length
+        const nextThreshold = puzzleState.mergeThresholds.find(t => t > wrongCount)
 
         let replyMsg = `不对哦，再想想~`
         if (merged) {
-            replyMsg += `\n🧊 累计猜错 ${puzzleState.wrongCount} 次，已揭示的碎片全部归位！（已归位 ${totalPlaced}/${totalRevealed}）`
+            replyMsg += `\n🧊 累计猜错 ${wrongCount} 次，已揭示的碎片全部归位！（已归位 ${totalPlaced}/${totalRevealed}）`
         } else if (newRevealed) {
             replyMsg += `\n🧊 新揭示 1 块碎片（已揭示 ${totalRevealed}/${puzzleState.totalCount}）`
-            if (nextThreshold) replyMsg += `（下次归位需累计猜错 ${nextThreshold} 次，当前 ${puzzleState.wrongCount}/${nextThreshold}）`
+            if (nextThreshold) replyMsg += `（下次归位需累计猜错 ${nextThreshold} 次，当前 ${wrongCount}/${nextThreshold}）`
         } else {
             replyMsg += `\n🧊 所有碎片已揭示，继续猜吧！`
-            if (nextThreshold) replyMsg += `（下次归位需累计猜错 ${nextThreshold} 次，当前 ${puzzleState.wrongCount}/${nextThreshold}）`
+            if (nextThreshold) replyMsg += `（下次归位需累计猜错 ${nextThreshold} 次，当前 ${wrongCount}/${nextThreshold}）`
         }
 
         try {
-            const game = games.get(groupId)
-            if (game) {
-                const buffer = await generateCrop(game)
-                await e.reply([replyMsg, '\n\n', segment.image(buffer)])
-            } else {
-                await e.reply(replyMsg)
+            const buffer = await renderPuzzleState(fragments, puzzleState.originalWidth, puzzleState.originalHeight)
+            if (await send([segment.image(buffer), '\n\n', replyMsg]) && isCurrentGame()) {
+                Object.assign(puzzleState, { fragments, wrongCount })
             }
         } catch (err) {
             logger?.error('[碎碎冰] 更新失败', err)
-            await e.reply(replyMsg)
+            await send('碎片更新失败，请重新作答')
         }
         return true
     }
 
     // 普通猜角色模式（含像素、语言、剪影、图标、生日）
-    const game = games.get(groupId)
     if (!game) return false
-
-    if (!e.msg || typeof e.msg !== 'string') return false
-    const input = e.msg.trim()
-    if (input.startsWith('#')) return false
 
     // #芙一把：情报猜角色，独立作答流程
     if (game.isIntelMode) {
-        return handleIntelGuess(e, game)
+        return handleIntelGuess(e, game, send)
     }
 
     // 语言模式：只处理 A-F 字母作答
@@ -144,8 +138,7 @@ export async function guess(e) {
             return true
         }
         if (chosen.isCorrect) {
-            await e.reply([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`])
-            games.delete(groupId)
+            await send([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`], true)
             return true
         } else {
             await e.reply('不对哦，再想想~')
@@ -155,6 +148,7 @@ export async function guess(e) {
 
     // 通用角色名匹配
     const { aliasMap } = await loadRoleData()
+    if (!isCurrentGame()) return false
     const knownName = aliasMap[input]
     const isCorrect = (input === game.name) || (knownName === game.name)
 
@@ -176,7 +170,7 @@ export async function guess(e) {
             ]
             if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
             if (formattedMsg) replyParts.push(`\n\n${formattedMsg}`)
-            await e.reply(replyParts)
+            await send(replyParts, true)
         } else if (game.shadowMode) {
             // ★ 剪影模式：附带全揭示剪影图
             let revealBuffer = null
@@ -192,7 +186,7 @@ export async function guess(e) {
             }
             let replyParts = [segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`]
             if (revealBuffer) replyParts.push('\n\n', segment.image(revealBuffer))
-            await e.reply(replyParts)
+            await send(replyParts, true)
         } else if (game.isIconMode) {
             const parts = [segment.at(e.user_id), ` 恭喜答对！${formatIconAnswer(game, '答案是 ')}`]
             if (game.iconBaseMode) {
@@ -204,7 +198,7 @@ export async function guess(e) {
                 }
                 if (buffer) parts.unshift(segment.image(buffer), '\n\n')
             }
-            await e.reply(parts)
+            await send(parts, true)
         } else if (game.isPixelMode) {
             let originalBuffer = null
             try {
@@ -214,17 +208,16 @@ export async function guess(e) {
             }
             let replyParts = [segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`]
             if (originalBuffer) replyParts.push('\n\n', segment.image(originalBuffer))
-            await e.reply(replyParts)
+            await send(replyParts, true)
         } else {
             try {
                 const revealBuffer = await renderReveal(game)
-                await e.reply([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`, '\n\n', segment.image(revealBuffer)])
+                await send([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`, '\n\n', segment.image(revealBuffer)], true)
             } catch (err) {
                 logger?.error('[猜角色] 生成揭晓图失败', err)
-                await e.reply([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`])
+                await send([segment.at(e.user_id), ` 恭喜答对！答案是 ${game.name}`], true)
             }
         }
-        games.delete(groupId)
         return true
     } else {
         let msg = '不对哦，再想想~'
